@@ -1,0 +1,107 @@
+{
+  "scope": "symbolic derivations and finite models of the stated assumptions",
+  "python": "3.12.14",
+  "numpy": "2.5.5",
+  "sympy": "1.14.0",
+  "platform": "Darwin arm64",
+  "seed": 20261202,
+  "results": {
+    "P1_closure_and_sequential_evidence": {
+      "seed": 20261202,
+      "status": "PASS",
+      "sympy_identities": [
+        "nonnegative interpolation",
+        "affine expectation",
+        "mean minus one",
+        "nonnegative mean slack"
+      ],
+      "grid_cases": 3757,
+      "closed_passive_extensions": 2544,
+      "tree_depth": 10,
+      "tree_leaves": 1024,
+      "alpha": 0.25,
+      "exact_single_crossing": "3920/59049",
+      "exact_family_crossing": "20545/1889568",
+      "monte_carlo_traces": 40000,
+      "monte_carlo_single_hits": 2610,
+      "monte_carlo_family_hits": 449,
+      "sharp_family_sizes": [
+        1,
+        2,
+        13,
+        64
+      ]
+    },
+    "T2_registration_and_semantics": {
+      "seed": 20261203,
+      "status": "PASS",
+      "exact_random_joint_tables": 1000,
+      "attained_bound": 100,
+      "majority_and_patch_models": 24,
+      "adaptive_view_depth": 4,
+      "distinct_visual_transcripts": 81,
+      "KL_divergence_nats": 0,
+      "uncorrupted_target_distinguishable": true
+    },
+    "T3_view_selection": {
+      "seed": 20261204,
+      "status": "PASS",
+      "diminishing_returns_comparisons": 12150,
+      "greedy_vs_optimal": 150,
+      "binary_resolution_cases": 3780,
+      "decisive_view_instances": 135,
+      "random_positive_price_pairs": 500,
+      "epsilon_profiles_each_win": true,
+      "entropy_term_reversal": true
+    },
+    "P4_coupled_unlocking": {
+      "seed": 20261205,
+      "status": "PASS",
+      "random_instances": 500,
+      "independent_removal_oracles": 500,
+      "no_solution": 269,
+      "direct_is_optimal": 207,
+      "two_steps_required": 13,
+      "two_cheaper_than_direct": 11
+    },
+    "P5_epoch_leases_and_direct_repair": {
+      "seed": 20261206,
+      "status": "PASS",
+      "traces": 200,
+      "trace_seed_generator": "NumPy default_rng.integers(0, 2**31)",
+      "bays_per_trace": 3,
+      "random_suffix_drop_rates": [
+        0,
+        0.15,
+        0.3,
+        0.8,
+        0.97
+      ],
+      "max_command_delay_ticks": 90,
+      "delivery_inversions": 8457,
+      "arrivals": 18306,
+      "busy_rejections": 1215,
+      "displacing_pushes": 600,
+      "new_targets": 9924,
+      "certificate_rejections": 5729,
+      "stale_rejections": 9667,
+      "starts": 1695,
+      "clear_starts": 772,
+      "grasp_starts": 923,
+      "stale_starts": 0,
+      "packets_dropped": 16813,
+      "epoch_guard_removed_stale_starts": 14,
+      "direct_frontier_cases": 4160,
+      "cascade_example_direct": 3,
+      "cascade_example_total": 6
+    }
+  },
+  "sha256": {
+    "verify_theory.py": "67c21040d23f210b444160b021b4f83c9db149af858768d6569361f29a99cb26",
+    "formal_proofs.md": "34459c5318f6d675d761c78660d59fd8a1d33d39e42021fc6af724aeb414f614"
+  },
+  "status": "PASS",
+  "suites_passed": 5,
+  "suites_total": 5,
+  "pass_percentage": 100.0
+}

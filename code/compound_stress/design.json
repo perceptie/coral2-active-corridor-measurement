@@ -1,0 +1,133 @@
+{
+  "system": "Linux-6.11.0-26-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3 (main, Aug 14 2025, 17:47:21) [GCC 13.3.0]",
+  "versions": {
+    "numpy": "1.26.4",
+    "torch": "2.6.0"
+  },
+  "env": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+    "CUDA_VISIBLE_DEVICES": "",
+    "PYTHONHASHSEED": "0"
+  },
+  "workers": 50,
+  "split": "test",
+  "seeds": [
+    8000000,
+    8000001,
+    8000002,
+    8000003,
+    8000004,
+    8000005,
+    8000006,
+    8000007,
+    8000008,
+    8000009,
+    8000010,
+    8000011,
+    8000012,
+    8000013,
+    8000014,
+    8000015,
+    8000016,
+    8000017,
+    8000018,
+    8000019,
+    8000020,
+    8000021,
+    8000022,
+    8000023,
+    8000024,
+    8000025,
+    8000026,
+    8000027,
+    8000028,
+    8000029,
+    8000030,
+    8000031,
+    8000032,
+    8000033,
+    8000034,
+    8000035,
+    8000036,
+    8000037,
+    8000038,
+    8000039,
+    8000040,
+    8000041,
+    8000042,
+    8000043,
+    8000044,
+    8000045,
+    8000046,
+    8000047,
+    8000048,
+    8000049
+  ],
+  "fleets": {
+    "SA-Het/Balanced/batch": {
+      "n": 9,
+      "m": 18,
+      "horizon_s": 90
+    },
+    "MA-Het/Balanced/batch": {
+      "n": 9,
+      "m": 18,
+      "horizon_s": 90
+    },
+    "MA-Het/Balanced/dynamic": {
+      "n": 9,
+      "m": 18,
+      "horizon_s": 120
+    }
+  },
+  "conditions": {
+    "nominal_sync": {
+      "delay_s": 0.0,
+      "drop": 0.0,
+      "pixel_flip": 0,
+      "patch_width": 0
+    },
+    "flip5_async": {
+      "delay_s": 3.0,
+      "drop": 0.15,
+      "pixel_flip": 0.05,
+      "patch_width": 0
+    },
+    "patch5_async": {
+      "delay_s": 3.0,
+      "drop": 0.15,
+      "pixel_flip": 0,
+      "patch_width": 5
+    }
+  },
+  "arms": {
+    "baseline": [
+      "v1",
+      "Naive-Async"
+    ],
+    "lease_only": [
+      "v1",
+      "Balanced"
+    ],
+    "perc_only": [
+      "soft_anchor",
+      "Naive-Async"
+    ],
+    "unified": [
+      "soft_anchor",
+      "Balanced"
+    ]
+  },
+  "balanced": [
+    0.5,
+    0.72,
+    0.25
+  ],
+  "proposer": "local PipeMatch, frozen posterior, primitive single-bay service",
+  "pairing": "Same test seeds, slot generation and sensor seeds across arms. Packet sequences and dynamic arrivals can diverge. fleet test seeds reused.",
+  "sensor": "CORAL-2.0 soft anchor vs v1. Level 0 independent object-pixel flips. Level-1 fixed-width boundary patches, RNG [sensor_seed,view,clears,94021]."
+}

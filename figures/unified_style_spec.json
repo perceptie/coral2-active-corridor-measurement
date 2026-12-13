@@ -1,0 +1,88 @@
+{
+  "project": "P09_Measurement_Elsevier",
+  "version": "1.0",
+  "journal": "Measurement (Elsevier)",
+  "page_geometry_mm": {
+    "single_column": 88.0,
+    "double_column": 180.0
+  },
+  "typography": {
+    "font_family_mpl": ["Times New Roman", "Nimbus Roman", "STIXGeneral", "DejaVu Serif"],
+    "font_family_pptx": "Times New Roman",
+    "mathtext_fontset": "stix",
+    "panel_label_pt": 9.0,
+    "panel_label_weight": "bold",
+    "axis_label_pt": 8.2,
+    "tick_label_pt": 7.5,
+    "annotation_pt": 7.4,
+    "legend_pt": 7.5,
+    "pptx_stage_header_pt": 9.5,
+    "pptx_box_title_pt": 8.5,
+    "pptx_body_pt": 7.8,
+    "pptx_micro_pt": 7.0
+  },
+  "strokes_pt": {
+    "axis_spine": 0.65,
+    "grid_line": 0.45,
+    "reference_line": 0.75,
+    "data_line_primary": 1.45,
+    "data_line_secondary": 1.15,
+    "error_bar": 0.95,
+    "pptx_container_dash": 0.85,
+    "pptx_box_border": 0.90,
+    "pptx_arrow": 1.15
+  },
+  "palette": {
+    "ink_dark": "#1F2937",
+    "ink_muted": "#4B5563",
+    "grid_light": "#E5E7EB",
+    "border_neutral": "#9CA3AF",
+    "bg_white": "#FFFFFF",
+    "bg_studio": "#F7F8FA",
+    "blue_metrology": "#006B9E",
+    "blue_tint": "#E6F3F9",
+    "blue_soft": "#BFE0F0",
+    "vermilion_alert": "#C85A17",
+    "vermilion_tint": "#FCEEE6",
+    "vermilion_soft": "#F6C9AE",
+    "teal_fresh": "#00796B",
+    "teal_tint": "#E4F4F2",
+    "teal_soft": "#B2DFDB",
+    "purple_filter": "#7B5EA7",
+    "purple_tint": "#F1EDF7",
+    "purple_soft": "#D5C8E8",
+    "slate_baseline": "#4B5563",
+    "slate_tint": "#F1F3F5",
+    "gold_accent": "#B45309",
+    "gold_tint": "#FEF5E7",
+    "target_navy": "#1E3A5F",
+    "clutter_cool": "#8B95A5",
+    "clutter_sand": "#C29B6B"
+  },
+  "method_encoding": {
+    "single_bay": {
+      "v1": {"label": "CORAL-v1", "color": "#4B5563", "marker": "o", "linestyle": ":", "zorder": 3},
+      "filter": {"label": "Filter-3x3", "color": "#7B5EA7", "marker": "^", "linestyle": "-.", "zorder": 4},
+      "robust": {"label": "RobustPose+3x3", "color": "#C85A17", "marker": "s", "linestyle": "--", "zorder": 5},
+      "full": {"label": "CORAL-2.0 Full", "color": "#006B9E", "marker": "D", "linestyle": "-", "zorder": 6}
+    },
+    "fleet": {
+      "v1": {"label": "CORAL-v1", "color": "#4B5563", "marker": "o", "linestyle": ":", "zorder": 3},
+      "hybmatch_1ms": {"label": "HybMatch-1ms", "color": "#7B5EA7", "marker": "^", "linestyle": "-.", "zorder": 4},
+      "strict_lease": {"label": "Strict (3 s / 15%)", "color": "#00796B", "marker": "s", "linestyle": "--", "zorder": 5},
+      "pipematch": {"label": "PipeMatch", "color": "#006B9E", "marker": "D", "linestyle": "-", "zorder": 6},
+      "naive_async": {"label": "Naive-Async", "color": "#C85A17", "marker": "x", "linestyle": "--", "zorder": 5}
+    }
+  },
+  "figures_mm": {
+    "GA": {"file": "graphical_abstract", "medium": "pptx", "w": 180.0, "h": 72.0},
+    "Fig1": {"file": "fig1_matched_frontal_3d", "medium": "blender", "w": 180.0, "h": 70.0},
+    "Fig2": {"file": "fig2_system_architecture", "medium": "pptx", "w": 180.0, "h": 68.0},
+    "Fig3": {"file": "fig3_depdag_twostep_3d", "medium": "blender", "w": 180.0, "h": 66.0},
+    "Fig4": {"file": "fig4_async_arrival_and_frontier", "medium": "pptx", "w": 180.0, "h": 56.0},
+    "Fig5": {"file": "fig5_uncertainty_and_calibration", "medium": "matplotlib", "w": 180.0, "h": 108.0},
+    "Fig6": {"file": "fig6_sensor_degradation_sweeps", "medium": "matplotlib", "w": 180.0, "h": 74.0},
+    "Fig7": {"file": "fig7_fleet_complementarity_scaling", "medium": "matplotlib", "w": 180.0, "h": 106.0},
+    "Fig8": {"file": "fig8_compound_stress_3fleet", "medium": "matplotlib", "w": 180.0, "h": 84.0}
+  }
+}

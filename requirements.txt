@@ -1,8 +1,10 @@
-numpy>=1.26,<3.0
+# Simulation and checkpoint loading (CPython 3.10-3.12)
+numpy==1.26.4
+torch==2.6.0
+pulp==3.3.2
+
+# Archive checks, inference and figures
 scipy>=1.11
 matplotlib>=3.8
 pillow>=10.0
-python-pptx>=1.0
-torch>=2.3
-pulp>=2.8
 sympy>=1.12

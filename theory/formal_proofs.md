@@ -1,6 +1,6 @@
 # CORAL 2.0 · From corridor evidence to a physical service start
 
-The first block is a manuscript section for Corridor-Aware Active Perception and Dynamic Coalition Learning (CORAL). It uses standard LaTeX with `amsmath` and `amssymb`. The second block supplies its two references. All five results concern one shelf retrieval task, from the first registered view to the instant a clearing or grasping command starts.
+These extended arguments for CORAL use LaTeX with `amsmath` and `amssymb`. They follow the measurement from the first registered view to admission of a clearing or grasping command. The notation is local to these proofs.
 
 ```latex
 \section{Corridor evidence, clearing and execution}
@@ -366,10 +366,11 @@ $|\mathcal U_t|=c+n_{\mathrm{dist}}(c+1)$ initially. The inequality
 uses $c+1\le2c$. This is a worst-case construction. \hfill$\square$
 
 \noindent\textbf{Corollary 3.1 (Price-invariant views).}
-For the two fleet channels write
+Let $M=|\mathcal G_t^{\mathrm{amb}}|$ and $h_g=(1+|\mathcal C(g)\cap\mathcal U_t|)^{-1}$.
+For $M>0$ write
 \begin{equation}
  \left\{\begin{aligned}
- B_t(v)&=\sum_{u\in D_t(v)}p_t(u)d_t(u),\\
+ B_t(v)&=\frac{1}{M}\sum_{u\in D_t(v)}p_t(u)d_t(u),\\
  C_t(v)&=\sum_{u\in D_t(v)}(1-p_t(u))\tilde s_t(u),\\
  Q_{\omega}(v)&=\omega_{\mathrm{blk}}B_t(v)+
                   \omega_{\mathrm{cert}}C_t(v).
@@ -377,12 +378,14 @@ For the two fleet channels write
  \label{eq:c2-prices}
 \end{equation}
 where $B_t,C_t$ score falsification and near-certification coverage,
-$\tilde s_t(u)$ is a nonnegative near-certification multiplicity,
+$\tilde s_t(u)=\sum_{g:u\in\mathcal C(g)}h_g/\sum_g h_g$
+with both sums over ambiguous corridors,
 $\omega=(\omega_{\mathrm{blk}},\omega_{\mathrm{cert}})$ is any
 strictly positive pair of fleet weights, and $Q_{\omega}$ is its score.
 The implementation weights incident ambiguous corridors inversely by
 one plus their unknown counts for the near-certification channel and
 normalizes the corridor mass to that of the blocking channel.
+For $M=0$ both channels vanish.
 This surrogate differs from the exact last-unknown count $s_t(u)$.
 
 A candidate $v^*$ maximizes $Q_\omega$ for \emph{every} positive
@@ -555,7 +558,11 @@ repair frontier by
 \end{equation}
 where $\mathcal N_{\mathrm r}(m)$ is the bay's designated set of directly
 coupled robots, $\Delta U_i(m)$
-is the local utility gain over keeping robot $i$'s commitment,
+is the proposed raw score minus $(1.2 k_{\mathrm{old}}-t_{\mathrm{old}})$
+with the old skill index and remaining travel time. The reference omits slack,
+skill cost and retention bonus. Membership is assigned by the three nearest
+depots in Manhattan distance with ties ordered by $(i-m)\bmod N$.
+Here
 $\tau_{\mathrm{rep}}\ge0$ is the hysteresis threshold, and
 $\mathcal R_{\mathrm{dir}}(m)$ contains robots directly revising a
 valid en-route commitment for this opportunity. This inclusion follows
@@ -575,7 +582,13 @@ cumulative fraction of a fleet of $N$ robots can exceed $3/N$.
 
 | Result | Observation in the shelf simulator |
 | --- | --- |
-### References for the manuscript block
+| Conditional crossing bound | The eligible clear-path trials are too sparse to establish the conditional null empirically. |
+| Registration and rejection | The first accepted centre can lose every feasible grasp. Later observations can recover one. |
+| Frozen coverage | The price probe uses 313 fixed development beliefs. Changing the observation stream changes the problem. |
+| Two-step removal | The physical simulator displaces obstacles. It tests the planner separately from the idealized removal result. |
+| Serialized admission | Version checks exclude obsolete starts in the model. The observed all-cause contact counts remain positive. |
+
+### References for the derivations
 
 ```latex
 \begin{thebibliography}{2}
@@ -596,4 +609,4 @@ Ville's maximal inequality is Lemma 1 in Howard et al. The finite-budget greedy 
 
 ### Reproducing the finite checks
 
-From this directory, run `python -B verify_coral2_theory.py` in an environment with NumPy and SymPy. The script writes the seeds, case counts, exact crossing probabilities, stress-trace counters, dependency versions, and proof and verifier digests to `coral2_verification_report.json`. The finite models test the identities and decision rules. Sensor calibration, physical removal success and network throughput require separate measurements.
+From this directory, run `python -B verify_theory.py` in an environment with NumPy and SymPy. The script writes the seeds, case counts, exact crossing probabilities, stress-trace counters, dependency versions, and proof and verifier digests to `theory_verification_report.json`. The finite models test the identities and decision rules. Sensor calibration, physical removal success and network throughput require separate measurements.

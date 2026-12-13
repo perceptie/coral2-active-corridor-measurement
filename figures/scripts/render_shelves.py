@@ -1,34 +1,13 @@
-#!/usr/bin/env python3
-"""
-Local Blender 5.2 LTS headless 3D studio renderer for CORAL-2.0 (Measurement):
-  - Fig. 1 (seed 1900009, fixed 5x5 patch): V clear, B-1 blocked, B-1 post-clear
-  - Fig. 3 (seed 2600000, nominal B-2):     Blocked, Push O1, Rebind & Push O2, Re-certify & Grasp
-
-Studio-calibrated architectural lighting, crisp shelf floor grid, zero alpha-sorting artifacts
-(clean wireframe pre-push footprints), exact coordinates from m1_exact_trajectories.json.
-"""
-
+"""Blender cutaways in shelf coordinates. Run with blender -b -P render_shelves.py."""
 from __future__ import annotations
-
-import json
-import math
+import json, math, os
 from pathlib import Path
-
 import bpy
 from mathutils import Matrix, Vector
-
-ROOT = Path(__file__).resolve().parent
-REPO_ROOT = Path(__file__).resolve().parents[2]
-OUT_DIR = REPO_ROOT / 'figures'
-TRAJ_PATH = REPO_OUT_DIR / "data" / "exact_trajectories.json"
-STYLE_PATH = OUT_DIR / "unified_style_spec.json"
-OUT_DIR = OUT_DIR / "blender_renders"
-OUT_DIR.mkdir(parents=True, exist_ok=True)
-
-T = json.loads(TRAJ_PATH.read_text(encoding="utf-8"))
-STYLE = json.loads(STYLE_PATH.read_text(encoding="utf-8"))
-PAL = STYLE["palette"]
-
+ROOT = Path(__file__).resolve().parents[2]
+T = json.loads((Path(os.getenv("CORAL_DATA", ROOT/"data"))/"exact_trajectories.json").read_text())
+OUT_DIR = Path(os.getenv("CORAL_BUILD", ROOT/"build"))/"renders"
+OUT_DIR.mkdir(parents=True,exist_ok=True)
 
 def srgb_to_linear(c: float) -> float:
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -123,7 +102,8 @@ def add_studio_lights() -> None:
 
 def add_camera(loc: tuple[float, float, float], target: tuple[float, float, float], lens: float = 48.0) -> None:
     cam_data = bpy.data.cameras.new("StudioCam")
-    cam_data.lens = lens
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = .59
     cam_data.clip_start = 0.01
     cam_data.clip_end = 20.0
     cam = bpy.data.objects.new("StudioCam", cam_data)
@@ -330,181 +310,56 @@ def add_corridor_sweep(sweep_dict: dict, mats: dict, *, blocked: bool = False, s
             add_box(f"Grip_{part['name']}", wc, he, yaw, g_mat, bevel_m=0.0012)
 
 
-def add_camera_frustum(cam_dict: dict, mats: dict, scale: float = 0.075) -> None:
-    """Render compact wireframe sensor frustum at true oblique camera ray (attached directly to lens body)."""
-    origin = Vector(cam_dict["pos"])
-    look_at = Vector(cam_dict["look_at"])
-    fwd = (look_at - origin).normalized()
-    right = Vector(cam_dict["right_up_forward"][0]).normalized()
-    up = Vector(cam_dict["right_up_forward"][1]).normalized()
-
-    # Keep exact viewing ray; place frustum apex cleanly at distance 0.36 m from bay center so it frames cleanly
-    disp_origin = look_at - fwd * min((look_at - origin).length, 0.36)
-    hfov = math.radians(cam_dict.get("hfov", 57.0))
-    hw = scale * math.tan(hfov * 0.5) * 0.65
-    hh = hw * (48.0 / 64.0)
-    base_c = disp_origin + fwd * scale
-    pts = [
-        base_c + right * hw + up * hh,
-        base_c - right * hw + up * hh,
-        base_c - right * hw - up * hh,
-        base_c + right * hw - up * hh,
-    ]
-    # Small camera node sitting right BEHIND the apex (no detachment!)
-    body_pos = disp_origin - fwd * 0.011
-    add_box("CamBody", body_pos, (0.010, 0.014, 0.009), math.atan2(fwd.y, fwd.x), mats["cam_body"], bevel_m=0.0012)
-    for i in range(4):
-        add_segment_rod(f"FrustRay_{i}", disp_origin, pts[i], 0.0013, mats["cam_wire"])
-        add_segment_rod(f"FrustRect_{i}", pts[i], pts[(i + 1) % 4], 0.0013, mats["cam_wire"])
-
-
 def make_palette_mats() -> dict:
     return {
-        "shelf_floor": make_mat("ShelfFloor", "#D8DFE8", roughness=0.72),
+        "shelf_floor": make_mat("ShelfFloor", "#F1F2F0", roughness=0.72),
         "shelf_back": make_mat("ShelfBack", "#E4E9F0", roughness=0.76),
         "shelf_side": make_mat("ShelfSide", "#ECEFF4", roughness=0.76),
         "grid": make_mat("Grid", "#94A3B8", roughness=0.8),
         "wire": make_mat("Wire", "#475569", roughness=0.5),
-        "target": make_mat("Target", "#1B365D", roughness=0.36, metallic=0.14),
-        "target_cap": make_mat("TargetCap", "#38BDF8", roughness=0.28, emission=0.15),
+        "target": make_mat("Target", "#143960", roughness=0.36, metallic=0.14),
+        "target_cap": make_mat("TargetCap", "#5294C1", roughness=0.28, emission=0.15),
         "clutter_cool": make_mat("ClutterCool", "#7B8799", roughness=0.55),
-        "clutter_sand": make_mat("ClutterSand", "#C49354", roughness=0.48),
-        "clutter_warn": make_mat("ClutterWarn", "#C85A17", roughness=0.45),
+        "clutter_sand": make_mat("ClutterSand", "#E5AC57", roughness=0.48),
+        "clutter_warn": make_mat("ClutterWarn", "#C55326", roughness=0.45),
         "ghost_wire": make_mat("GhostWire", "#9A4A18", roughness=0.55),
-        "corr_free_fill": make_mat("CorrFreeFill", "#006B9E", roughness=0.35, alpha=0.26),
-        "corr_free_edge": make_mat("CorrFreeEdge", "#005A87", roughness=0.35),
-        "corr_blocked_fill": make_mat("CorrBlockedFill", "#C85A17", roughness=0.35, alpha=0.26),
+        "corr_free_fill": make_mat("CorrFreeFill", "#00756F", roughness=0.35, alpha=0.26),
+        "corr_free_edge": make_mat("CorrFreeEdge", "#005955", roughness=0.35),
+        "corr_blocked_fill": make_mat("CorrBlockedFill", "#C55326", roughness=0.35, alpha=0.26),
         "corr_blocked_edge": make_mat("CorrBlockedEdge", "#B5450E", roughness=0.35),
         "gripper": make_mat("Gripper", "#334155", roughness=0.38, metallic=0.32),
         "gripper_blocked": make_mat("GripperBlocked", "#9A3412", roughness=0.48, alpha=0.58),
-        "push_arrow": make_mat("PushArrow", "#C85A17", roughness=0.32, emission=0.12),
+        "push_arrow": make_mat("PushArrow", "#C55326", roughness=0.32, emission=0.12),
         "cam_body": make_mat("CamBody", "#6D4C9E", roughness=0.42),
         "cam_wire": make_mat("CamWire", "#7B5EA7", roughness=0.45),
     }
 
 
-def render_fig1_panels() -> None:
-    cam_loc = (-0.54, -0.50, 0.50)
-    cam_tgt = (0.15, -0.015, 0.085)
 
-    # Panel (b): V clear (step 3)
+def plate(name,kind,index,block=False,pick=False,motion=None):
     clear_scene()
-    mats = make_palette_mats()
+    mats=make_palette_mats()
     add_studio_lights()
-    add_camera(cam_loc, cam_tgt, lens=54.0)
+    add_camera((-.53,-.38,.81) if kind=="B-2" else (-.65,.38,.63),(.137,0,.06))
     add_cutaway_shelf(mats)
-    st_v = T["trajectories"]["V"]["steps"][3]
-    add_scene_bodies(st_v["scene_before"], mats, highlight_clutter={1: "clutter_sand"})
-    add_corridor_sweep(st_v["commanded_grasp_sweep"], mats, blocked=False, show_gripper=True, gripper_t=0.58)
-    add_camera_frustum(st_v["frame"]["camera"], mats, scale=0.072)
-    bpy.context.scene.render.filepath = str(OUT_DIR / "fig1_b_V_clear.png")
+    step=T["trajectories"][kind]["steps"][index]
+    scene=step["scene_before"]
+    colors={0:"clutter_sand",1:"clutter_warn"} if kind=="B-2" else {1:"clutter_warn" if block else "clutter_cool"}
+    add_scene_bodies(scene,mats,highlight_clutter=colors)
+    if block or pick:
+        add_corridor_sweep(step["illustrative_blocked_sweep" if block else "commanded_grasp_sweep"],mats,
+                           blocked=block,show_gripper=True,gripper_t=.40 if block else .60)
+    if motion is not None:
+        a=scene["clutter"][motion]
+        b=step["scene_after"]["clutter"][motion]
+        z=a["h"]+.025
+        add_3d_arrow("Displacement",(a["x"],a["y"],z),(b["x"],b["y"],z),.004,.010,.019,mats["wire"])
+    bpy.context.scene.render.filepath=str(OUT_DIR/(name+".png"))
     bpy.ops.render.render(write_still=True)
 
-    # Panel (c): B-1 pre-clear blocked (step 4)
-    clear_scene()
-    mats = make_palette_mats()
-    add_studio_lights()
-    add_camera(cam_loc, cam_tgt, lens=54.0)
-    add_cutaway_shelf(mats)
-    st_b1_pre = T["trajectories"]["B-1"]["steps"][4]
-    add_scene_bodies(st_b1_pre["scene_before"], mats, highlight_clutter={1: "clutter_warn"})
-    add_corridor_sweep(st_b1_pre["illustrative_blocked_sweep"], mats, blocked=True, show_gripper=True, gripper_t=0.35)
-    c1 = st_b1_pre["scene_before"]["clutter"][1]
-    dxy = st_b1_pre["push"]["direction_xy"]
-    p0 = (c1["x"], c1["y"], c1["h"] + 0.016)
-    p1 = (c1["x"] + dxy[0] * 0.095, c1["y"] + dxy[1] * 0.095, c1["h"] + 0.016)
-    add_3d_arrow("PushB1", p0, p1, 0.0055, 0.013, 0.026, mats["push_arrow"])
-    bpy.context.scene.render.filepath = str(OUT_DIR / "fig1_c_B1_blocked.png")
-    bpy.ops.render.render(write_still=True)
-
-    # Panel (d): B-1 post-clear certified & grasped (step 9)
-    clear_scene()
-    mats = make_palette_mats()
-    add_studio_lights()
-    add_camera(cam_loc, cam_tgt, lens=54.0)
-    add_cutaway_shelf(mats)
-    st_b1_post = T["trajectories"]["B-1"]["steps"][9]
-    ghost_c1 = st_b1_pre["scene_before"]["clutter"][1]
-    add_scene_bodies(st_b1_post["scene_before"], mats, highlight_clutter={1: "clutter_sand"}, ghost_clutter={1: ghost_c1})
-    add_corridor_sweep(st_b1_post["commanded_grasp_sweep"], mats, blocked=False, show_gripper=True, gripper_t=0.58)
-    add_camera_frustum(st_b1_post["frame"]["camera"], mats, scale=0.072)
-    bpy.context.scene.render.filepath = str(OUT_DIR / "fig1_d_B1_postclear.png")
-    bpy.ops.render.render(write_still=True)
-
-
-def render_fig3_panels() -> None:
-    # Elevated 3/4 isometric camera so BOTH +x motion of O1 and -y motion of O2 + Corridor 14 are super clear!
-    cam_loc = (-0.50, -0.50, 0.56)
-    cam_tgt = (0.175, -0.025, 0.070)
-
-    b2 = T["trajectories"]["B-2"]["steps"]
-    st1 = b2[1]
-    st3 = b2[3]
-    st7 = b2[7]
-
-    # Consistent identity colors across ALL 4 frames: O1 (clutter_1) = Terracotta, O2 (clutter_0) = Sandstone, Target = Navy!
-    col_map = {0: "clutter_sand", 1: "clutter_warn"}
-
-    # Frame (a): Blocked initial state (Epoch 0)
-    clear_scene()
-    mats = make_palette_mats()
-    add_studio_lights()
-    add_camera(cam_loc, cam_tgt, lens=55.0)
-    add_cutaway_shelf(mats)
-    add_scene_bodies(st1["scene_before"], mats, highlight_clutter=col_map)
-    add_corridor_sweep(st1["illustrative_blocked_sweep"], mats, blocked=True, show_gripper=False)
-    bpy.context.scene.render.filepath = str(OUT_DIR / "fig3_a_B2_blocked.png")
-    bpy.ops.render.render(write_still=True)
-
-    # Frame (b): Push O1 along [0.970, -0.243] (Epoch 0 -> 1)
-    clear_scene()
-    mats = make_palette_mats()
-    add_studio_lights()
-    add_camera(cam_loc, cam_tgt, lens=55.0)
-    add_cutaway_shelf(mats)
-    o1_pre = st1["scene_before"]["clutter"][1]
-    o1_post = st1["scene_after"]["clutter"][1]
-    add_scene_bodies(st1["scene_after"], mats, highlight_clutter=col_map, ghost_clutter={1: o1_pre})
-    add_3d_arrow(
-        "PushO1",
-        (o1_pre["x"] - 0.005, o1_pre["y"], o1_pre["h"] + 0.016),
-        (o1_post["x"] + 0.015, o1_post["y"] - 0.004, o1_post["h"] + 0.016),
-        0.0055, 0.013, 0.025, mats["push_arrow"],
-    )
-    bpy.context.scene.render.filepath = str(OUT_DIR / "fig3_b_B2_pushO1.png")
-    bpy.ops.render.render(write_still=True)
-
-    # Frame (c): Reobserve, Rebind (4.69 mm) & Push O2 along [0, -1] (Epoch 1 -> 2)
-    clear_scene()
-    mats = make_palette_mats()
-    add_studio_lights()
-    add_camera(cam_loc, cam_tgt, lens=55.0)
-    add_cutaway_shelf(mats)
-    o2_pre = st3["scene_before"]["clutter"][0]
-    o2_post = st3["scene_after"]["clutter"][0]
-    add_scene_bodies(st3["scene_after"], mats, highlight_clutter=col_map, ghost_clutter={0: o2_pre})
-    add_3d_arrow(
-        "PushO2",
-        (o2_pre["x"], o2_pre["y"] + 0.01, o2_pre["h"] + 0.016),
-        (o2_post["x"], o2_post["y"] - 0.015, o2_post["h"] + 0.016),
-        0.0055, 0.013, 0.025, mats["push_arrow"],
-    )
-    bpy.context.scene.render.filepath = str(OUT_DIR / "fig3_c_B2_pushO2.png")
-    bpy.ops.render.render(write_still=True)
-
-    # Frame (d): Re-certify & Grasp Corridor 14 (Epoch 2)
-    clear_scene()
-    mats = make_palette_mats()
-    add_studio_lights()
-    add_camera(cam_loc, cam_tgt, lens=55.0)
-    add_cutaway_shelf(mats)
-    add_scene_bodies(st7["scene_before"], mats, highlight_clutter=col_map)
-    add_corridor_sweep(st7["commanded_grasp_sweep"], mats, blocked=False, show_gripper=True, gripper_t=0.60)
-    bpy.context.scene.render.filepath = str(OUT_DIR / "fig3_d_B2_grasp.png")
-    bpy.ops.render.render(write_still=True)
-
-
-if __name__ == "__main__":
-    render_fig1_panels()
-    render_fig3_panels()
-    print("ALL 7 STUDIO BLENDER 3D PANELS RENDERED.")
+plate("visible","V",3,pick=True)
+plate("obstructed","B-1",4,block=True)
+plate("first","B-2",1,block=True,motion=1)
+plate("second","B-2",3,motion=0)
+plate("measure","B-2",5)
+plate("grasp","B-2",7,pick=True)

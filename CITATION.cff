@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "Active Corridor Measurement, Coupled Multi-Step Clearing, and Asynchronous Multi-Robot Coordination for Occluded Shelf Retrieval"
+title: "When is a grasp corridor blocked? Active measurement and revalidation for multi-robot shelf retrieval"
 message: "If you use this code, trained checkpoints, benchmark datasets, or verification suite, please cite the accompanying manuscript."
 type: software
 authors:

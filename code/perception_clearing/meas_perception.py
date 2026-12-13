@@ -1,4 +1,4 @@
-"""Measurement PERC_DIR. Observation-only benchmark controller with instance-local thresholds.
+"""Observation-only benchmark controller with instance-local thresholds.
 
 Add this directory to sys.path, then import meas_perception. The default
 build_belief(config, sku="mug", enable_dag=True) and build_policy(protocol="B")
@@ -13,14 +13,10 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
-WORKSPACE = ROOT.parent
-EXPLORE = WORKSPACE / 'coral2_code' / 'explore_scripts'
-PHASE1 = WORKSPACE / 'phase1_code'
-FROZEN = WORKSPACE / 'coral2_code' / 'exp_perc_dag'
-for directory in (PHASE1, PHASE1/'experiments', EXPLORE/'perception_clearing',
-                  EXPLORE/'perception_clearing', FROZEN):
+SIMULATOR = ROOT.parent / 'simulator'
+for directory in (ROOT, SIMULATOR, SIMULATOR/'experiments'):
     if str(directory) not in sys.path:
-        sys.path.append(str(directory))
+        sys.path.insert(0, str(directory))
 
 from coral.config import LOW, HIGH, CELL, SHAPE, OBSTACLE, TARGET
 from coral.raycast_sensor import rays
@@ -33,12 +29,16 @@ from layer1_baselines import Policy
 from staged_planner import StagedPlanner
 
 
-def frozen_config():
-    path = FROZEN/'frozen_config.json'
+def frozen_parameters():
+    path = ROOT/'frozen_config.json'
     raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != (FROZEN/'frozen_config.sha256').read_text().split()[0]:
+    if hashlib.sha256(raw).hexdigest() != (ROOT/'frozen_config.sha256').read_text().split()[0]:
         raise ValueError('Frozen configuration checksum mismatch')
-    return json.loads(raw)['thresholds']
+    return json.loads(raw)
+
+
+def frozen_config():
+    return frozen_parameters()['thresholds']
 
 
 class Coral2Belief(StagedPlanner, DAGBelief):

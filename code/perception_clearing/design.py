@@ -18,8 +18,8 @@ import layer
 from shelf import chain, generate, shape_physics
 
 OUT = m.ROOT
-ASSETS = m.WORKSPACE/'assets'
-PARAMS = json.loads((ASSETS/'phase1_results/layer1_single_bay_results.json').read_bytes())['calibration']['selected']
+PARAMS = m.frozen_parameters()['controller_params']
+SCENE_INDEX = json.loads((OUT/'scene_index.json').read_bytes())
 TH = m.frozen_config()
 ALPHAS = (.005, .01, .02, .05, .1, .2)
 DEPTH = dict(zip(('0.5x_depth','nominal','1.5x_depth','2x_depth','3x_depth'),(.5,1.,1.5,2.,3.)))
@@ -59,10 +59,11 @@ def cells(stage):
 def load_scene(stage,seed,reg=None):
     if stage not in ('chain','raw'):
         return generate_scene(reg,seed),'mug',reg
-    ref=json.loads((ASSETS/'scene_suites'/f'{seed}.json').read_bytes())
+    ref=SCENE_INDEX[str(seed)]
     sku=ref['sku']
     scene=chain(seed)[0] if stage=='chain' else generate(seed,sku)
-    assert asdict(scene)==ref['scene'] and seed==ref['seed']
+    if sha(pack(asdict(scene))) != ref['scene_sha256']:
+        raise ValueError(f'Generated scene differs from the frozen geometry for seed {seed}')
     return scene,sku,ref['class_name']
 
 def plain(x):

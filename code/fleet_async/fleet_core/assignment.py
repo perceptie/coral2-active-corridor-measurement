@@ -1,7 +1,10 @@
 from pathlib import Path
 import ctypes as C
 import numpy as np
-_lib=C.CDLL(str(Path(__file__).with_name('libassign.so')))
+_path=Path(__file__).with_name('libassign.so')
+if not _path.is_file():
+    raise FileNotFoundError("Build libassign.so from assignment.cpp as described in supplementary/RUNTIME.md")
+_lib=C.CDLL(str(_path))
 f=_lib.max_assign
 f.argtypes=[C.c_int,C.c_int,np.ctypeslib.ndpointer(np.float64,flags='C_CONTIGUOUS'),np.ctypeslib.ndpointer(np.int32,flags='C_CONTIGUOUS')]
 f.restype=None

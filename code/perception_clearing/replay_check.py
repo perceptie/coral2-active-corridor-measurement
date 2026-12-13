@@ -6,6 +6,7 @@ import hashlib
 import json
 
 base=Path(__file__).resolve().parent
+(base/'logs').mkdir(exist_ok=True)
 verified={}
 for mode in ('record','replay1','replay2'):
     result=subprocess.check_output([sys.executable,'-B','trajectories.py',mode],cwd=base,text=True)

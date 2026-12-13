@@ -6,14 +6,17 @@ Verifies:
 2. Core counts, zero missing cells, zero non-finite entries, and key headline
    metrics across data/{single_bay_metrology,exact_trajectories,fleet_async_scaling,
    compound_stress_3fleet,verified_numbers}.json;
-3. Exact online trajectory properties for seeds 1900009 (V/B-1) and 2600000 (B-2);
+3. Archived trajectory properties for seeds 1900009 (V/B-1) and 2600000 (B-2);
 4. All five symbolic & finite-model proof suites in theory/verify_theory.py.
 """
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import math
+import tempfile
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -88,7 +91,7 @@ def check_datasets():
     chain = d1["chained"]["arms"]
     assert chain["full"]["retrieved"] == 46 and chain["no_dag"]["retrieved"] == 0
 
-    # Exact online trajectories
+    # Archived online recordings
     t_v = dt["trajectories"]["V"]
     t_b1 = dt["trajectories"]["B-1"]
     t_b2 = dt["trajectories"]["B-2"]
@@ -116,26 +119,67 @@ def check_datasets():
     return d1["audit"]["total"] + d2["verification"]["attempts"] + d3["audit"]["rollouts"]
 
 
+def check_positions():
+    """Match every Full evaluation V record to the released position history."""
+    raw = json.loads((ROOT / "data/single_bay_metrology.json").read_text())
+    index = raw["episode_index"]["rows_by_stage_sensor_method_protocol"]
+    entries = [(sensor, row) for sensor in raw["protocol_B"]
+               for row in index[f"held/{sensor}/full/B"] if row[1] == "V"]
+    rows = {(sensor, row[0]): row for sensor, row in entries}
+    assert len(entries) == len(rows) == 1400
+    scenes = {}
+    core = ("pixel_flip_5pct", "pixel_flip_10pct", "structured_patch_e3", "structured_patch_5x5")
+    interventions = dict.fromkeys(core, 0)
+    guarded_losses = recovered = 0
+    with (ROOT / "supplementary/positions.csv").open(newline="") as stream:
+        for r in csv.DictReader(stream):
+            seed, sensor = int(r["seed"]), r["sensor"]
+            z = rows.pop((sensor, seed))
+            assert scenes.setdefault(seed, r["scene_sha256"]) == r["scene_sha256"]
+            assert math.isclose(math.hypot(float(r["dx_mm"]), float(r["dy_mm"])), z[8],
+                                rel_tol=1e-12, abs_tol=1e-12)
+            assert (int(r["lock_view"]), int(r["anchor_infeasible"]), r["status"]) == (z[7], z[9], z[3])
+            assert int(r["clears"]) == z[5] and (r["first_closed"] or None) == (str(z[6]) if z[6] else None)
+            if sensor in core:
+                assert z[6] is None
+                if z[5]:
+                    assert z[5] == 1 and z[9] and z[3] != "retrieved" and r["clear_reasons"] == "search_budget"
+                    interventions[sensor] += 1
+                if z[9]:
+                    guarded_losses += int(r["first_guarded"])
+                    recovered += int(z[3] == "retrieved")
+                    assert (z[3] == "retrieved") == (r["first_guarded"] == "0")
+    assert not rows and len(scenes) == 100
+    assert list(interventions.values()) == [11, 11, 8, 5] and (guarded_losses, recovered) == (55, 2)
+    print("[PASS] 1,400 position histories, 35 budget-triggered pushes in four transient conditions")
+
+
 def check_theory() -> dict:
-    r = subprocess.run(
-        [sys.executable, str(ROOT / "theory/verify_theory.py")],
-        cwd=str(ROOT / "theory"),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    rep = json.loads((ROOT / "theory/theory_verification_report.json").read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        for src in ("verify_theory.py", "formal_proofs.md"):
+            shutil.copyfile(ROOT / "theory" / src, work / src)
+        subprocess.run([sys.executable, "-B", "verify_theory.py"], cwd=work,
+                       stdout=subprocess.DEVNULL, check=True)
+        rep = json.loads((work / "theory_verification_report.json").read_text(encoding="utf-8"))
     assert rep["status"] == "PASS" and rep["suites_passed"] == 5
     return rep
 
 
 def main() -> int:
+    if not __debug__:
+        raise RuntimeError("Re-run without Python optimization so checks are enabled")
     n_files = check_sha256sums()
     print(f"[PASS] SHA256SUMS verified ({n_files} files)")
     n_rec = check_datasets()
-    print(f"[PASS] Benchmark datasets & exact trajectories verified ({n_rec:,} records + 313 beliefs, 0 non-finite)")
+    check_positions()
+    print(f"[PASS] Archived datasets & recorded trajectories verified ({n_rec:,} records + 313 beliefs, 0 non-finite)")
+    subprocess.run([sys.executable, "-B", str(ROOT / "supplementary/audit_pairs.py"), "--check"],
+                   cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "-B", str(ROOT / "supplementary/audit_diagnostics.py")],
+                   cwd=ROOT, check=True)
     rep = check_theory()
-    print(f"[PASS] Formal proof verification suites ({rep['suites_passed']}/{rep['suites_total']} PASS)")
+    print(f"[PASS] Symbolic and finite-model suites ({rep['suites_passed']}/{rep['suites_total']} PASS)")
     print("ALL ARTIFACT CHECKS PASSED.")
     return 0
 

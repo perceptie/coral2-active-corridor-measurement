@@ -1,192 +1,89 @@
-\documentclass[11pt,a4paper]{article}
-
-\usepackage[margin=2.3cm]{geometry}
-\usepackage{amsmath,amsthm}
-\usepackage{txfonts}
-\renewcommand{\ttdefault}{txtt}
-\usepackage{booktabs}
-\usepackage{array}
-\usepackage{url}
-\urlstyle{same}
-\usepackage[hidelinks,
-  pdftitle={Online Technical Supplement: Active Corridor Measurement, Coupled Multi-Step Clearing, and Asynchronous Multi-Robot Coordination for Occluded Shelf Retrieval},
-  pdfauthor={Zixi Wang and Weimin Wu}
-]{hyperref}
-
-\newtheorem{theorem}{Theorem}
-\newtheorem{proposition}[theorem]{Proposition}
-\newtheorem{corollary}{Corollary}[theorem]
-\newcommand{\Gfam}{\mathcal{G}_m}
-\newcommand{\Csw}{\mathcal{C}}
-\newcommand{\Rdir}{\mathcal{R}_{\mathrm{dir}}}
-\newcommand{\pp}{\,\mathrm{pp}}
-
-\title{\textbf{Online Technical Supplement}\\[4pt]
-\large Active Corridor Measurement, Coupled Multi-Step Clearing, and Asynchronous Multi-Robot Coordination for Occluded Shelf Retrieval}
-\author{Zixi Wang\thanks{ORCID: \href{https://orcid.org/0009-0005-0050-1598}{0009-0005-0050-1598}; e-mail: \texttt{zixi.wang@zju.edu.cn}.} \quad and \quad Weimin Wu\thanks{Corresponding author. ORCID: \href{https://orcid.org/0000-0002-1958-1920}{0000-0002-1958-1920}; e-mail: \texttt{wmwu@iipc.zju.edu.cn}.}\\[4pt]
-\small State Key Laboratory of Industrial Control Technology, Institute of Cyber-Systems and Control,\\[-1pt]
-\small College of Control Science and Engineering, Zhejiang University, Hangzhou 310027, China}
-\date{}
-
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=22mm]{geometry}
+\usepackage{newtxtext,newtxmath,booktabs,microtype,amsmath}
+\usepackage[hidelinks,pdftitle={Supplementary measurements and reproducibility}]{hyperref}
+\makeatletter\let\rowsinput\@@input\makeatother
+\renewcommand\thetable{S\arabic{table}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\newcommand{\head}[1]{{\large\bfseries #1}\par}
+\newcommand{\tab}[4]{\par\medskip\refstepcounter{table}{\bfseries Table \thetable. #1}\par
+{\small\setlength{\tabcolsep}{3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}#2@{}}
+\toprule #3\\\midrule\rowsinput{#4.tex}\bottomrule
+\end{tabular*}}\par}
 \begin{document}
-\maketitle
+{\LARGE\bfseries Supplementary measurements and reproducibility\par}
+{\large\itshape When is a grasp corridor blocked? Active measurement and revalidation for multi-robot shelf retrieval\par}
+\section*{1. What changes across the sensor sweeps?}
+The single-bay study contains matched triplets sharing a scene seed. D denotes frontal access, V access requiring a view, and B an initial blockage. In Tables S1--S3 each entry gives three counts in order. The first counts actual retrievals across the triplet classes, the second counts declarations of complete blockage before clearing in V, and the third counts detections of complete blockage in B. A retrieved V object can also contribute a false closure. An abort contributes no retrieval.
 
-\noindent This technical supplement accompanies the manuscript submitted to \emph{Measurement}. It provides: (i) full mathematical proofs of Propositions~1, 4, and 5, Theorems~2 and 3, and Corollaries~2.1 and 3.1 aligned with the main paper's exact notation and runtime boundaries; (ii) extended calibration split and 313-belief reciprocal shadow-price swap diagnostics; and (iii) an overview of the open-source reproducibility archive hosted at \url{https://github.com/perceptie/coral2-active-corridor-measurement}.
+The original controller is v1. Filter adds a depth-consistent local mask vote. Robust uses consensus registration throughout. Full changes the estimator, its activation rule, the blockage test and the clearing policy. The likelihood-ratio comparison within Full in the main text keeps the other components fixed.
+\tab{Evaluation set. The three denominators are 300, 100 and 100.}{lrrrr}
+{Condition & v1 & Filter & Robust & Full}{scan}
+\tab{Fixed replication set. The denominators are 150, 50 and 50.}{lrrrr}
+{Condition & v1 & Filter & Robust & Full}{blind}
 
-\section{Complete Mathematical Proofs}
+Each evaluation row uses seeds 1900000--1900099, each replication row 2900000--2900049. Replication here refers to a split used in the earlier benchmark. For transient labels the region size is in pixels. The variable patch has independently drawn width and height. The persistent rule depends on back-projected coordinates relative to the target. On the flank it flips target labels beyond a lateral offset of 6\,mm on the selected side, between heights 18 and 115\,mm. It flips clutter in front of the target within a lateral offset of 32\,mm between heights 27 and 90\,mm. Only the simulator uses the true centre to generate these observations.
 
-\subsection{Proposition 1: Observation Monotonicity, Zero Direct VOI, and Fixed-Lock Sequential Testing}
+The two matched records in Fig.~1 use fixed patches. The chain in Fig.~5 uses nominal sensing. Both are successful examples selected by the recorded trajectory criteria. The first frame of the V and B-1 examples has the same depth and mask digest. Neither the selection rule nor the evaluator cutaway enters an online action.
+\newpage
+\section*{2. Which frames can update the sequential test?}
+The threshold is the reciprocal of $\alpha$. A lower value of $\alpha$ demands more evidence against a path. An update requires support in the corridor from a previous view. A positive score requires a previously supported cell to receive at least two obstacle returns on the new view. Repeated cameras do not add updates. The controller also requires a corroborated occupied cell before using a threshold crossing to block a path.
+\tab{Threshold sensitivity. The columns give $\alpha$ and the entries use the counts of Table S1.}{lrrrrrr}
+{Condition & 0.005 & 0.01 & 0.02 & 0.05 & 0.10 & 0.20}{operating}
 
-\begin{proof}
-\emph{Part (a).} Fix a static shelf bay $m$, gripper kinematics, and locked registration $\hat\theta_m$ yielding $1 \le K \le 48$ wall-valid grasp candidates $\Gfam(\hat\theta_m) = \{g_1,\dots,g_K\}$. Under exact sound obstacle witnesses, the cumulative witness set evolves via $W_{t+1} = W_t \cup H_{t+1}$, so $W_t \subseteq W_{t+1}$. Consequently, if $\Csw(g)\cap W_t \ne \varnothing$, then $\Csw(g)\cap W_{t+1} \ne \varnothing$, establishing $\mathcal{G}_t^{\mathrm{blk}} \subseteq \mathcal{G}_{t+1}^{\mathrm{blk}}$.
+For calibration, seeds 1800000--1800029 and 1850000--1850029 each give 30 triplets. The first block contributed to alarm selection. For a frozen first fit, we identify clear V sweeps by continuous feasibility and obstructed B sweeps by continuous collision, excluding capture failure alone. We present the remaining pre-clear views and then unused cameras in index order. All counts below refer to a sweep in a frame. The same bay can contribute many such observations.
 
-Now suppose $\mathcal{G}_t^{\mathrm{blk}} = \Gfam$. Because witnesses are sound, every scene $s$ in the support of the current posterior $b_t$ has $z_m(g)=0$ for all $g \in \Gfam$, and every subsequent passive observation keeps the posterior support inside $\operatorname{supp}(b_t)$ (for any almost surely finite passive stopping time $T \ge t$). By assumption, every infeasible direct grasp carries nonpositive integrable utility $u(g, s) \le 0$ on $\operatorname{supp}(b_t)$, while abstention carries utility $u(\bot, s) = 0$. Therefore,
+\tab{Obstacle hits over opportunities. A dash means no opportunity.}{lrrrrr}
+{Condition & V monitored & V eligible & V online & B online & B strict}{cal}
+
+The first V column measures the score on every monitored frame. The second applies prior nomination and the stopping rule to that probe. The third uses live opportunities observed during calibration. B online includes updates permitted on the alarm frame after history replay. B strict counts only updates whose guard and lock were in place before the frame. Adding the two nominal and doubled-depth B differences gives 335 extra opportunities under the implementation. A concentration bound for predictable tests cannot be justified by counting inactive frames.
+
+\head{Interpreting the archived error fields}
+The measurand is the horizontal centre of the specified object. Some historical labels describe the norm of its error as the measurand. The field \texttt{U95\_mm} records the diagnostic radius $R$ used in the article. The archived \texttt{u\_A\_mm} gives cross-view dispersion, and \texttt{u\_B\_mm} combines the grid allowance, depth projection scale and uncorrected mean shift in quadrature. These names are retained for data compatibility. Neither a physical calibration nor a nominal 95\% coverage claim follows from them.
+
+\head{Unfiltered retrieval and pairing}
+The unfiltered seeds 2500000--2500149 contain 50 instances each of mugs, cartons and bottles. Seeds 2600000--2600059 form the constructed chains. Pair by scene seed and class within each study and sensor. For controller comparisons, subtract retrieval indicators within the pair and resample whole seed blocks. The unfiltered comparison preserves the three object counts. With the same method and sensing fixed, the two-step controller can revisit clearing after a failed attempt. Planning depth is not a cap on the number of actions.
+\newpage
+\section*{3. What is the denominator in the team experiments?}
+B denotes baseline perception and unguarded asynchronous dispatch. L adds Balanced leases to B. P uses the updated perception module, including blocker attribution and push selection, without leases and U combines both changes. Each row aggregates 50 runs. Done and In are completed items and actual arrivals. F counts false closures among V opportunities. Old counts obsolete admissions among all physical service starts. Linked counts collisions or instabilities recorded on such services. All counts every recorded collision or instability.
+
+\newcommand{\armtable}[2]{\tab{#1}{llrrrrrrrr}
+{Condition & Arm & Done & In & F & V & Old & Starts & Linked & All}{#2}}
+\armtable{Single-ability batch, 90 seconds.}{exposure1}
+\armtable{Multi-ability batch, 90 seconds.}{exposure2}
+\armtable{Multi-ability dynamic replenishment, 120 seconds.}{exposure3}
+
+Nominal runs use zero transmission delay and no packet loss with the same asynchronous protocols. In these four-arm runs all batches last 90 seconds and begin with 18 targets. During replenishment the number of arrivals varies. Retrieval percentages in the article average the 50 individual ratios. Pooled counts above are useful for checking exposure, but dividing their totals changes the weights of dynamic episodes. Throughput follows directly from Done divided by 75 minutes in batch or 100 minutes in dynamic operation.
+\newpage
+\section*{4. Reproducing the analysis}
+\head{How to read a paired contrast}
+Let $Y_{ia}$ be the outcome for environment seed $i$ and arm $a$. For each of the nine conditions, five contrasts use the same 50 rows. They compare U with B, P with B, U with P and L with B, and measure the interaction
 \[
-  \max_{a\in\Gfam\cup\{\bot\}} \mathbb{E}_{b_t}[u(a,s)] = 0
-  \quad\text{and}\quad
-  \max_{a\in\Gfam\cup\{\bot\}} \mathbb{E}_{b_T}[u(a,s)] = 0 \quad\text{almost surely,}
+ d_i=(Y_{iU}-Y_{iP})-(Y_{iL}-Y_{iB}).
 \]
-which implies $\mathrm{VOI}_{\mathrm{dir}} = \mathbb{E}[\max_a \mathbb{E}_{b_T}[u(a,s)] \mid b_t] - \max_a \mathbb{E}_{b_t}[u(a,s)] = 0$. (Additional passive views can still yield positive value of information for selecting a clearing action rather than a direct grasp.)
+The interaction asks how the lease difference changes with perception. For dynamic patches, throughput changes by $9.42-10.14=-0.72$ items/min under updated perception and $2.57-2.65=-0.08$ under the original perception. Their difference is $-0.64$. The net gain of $9.42-2.65=6.77$ items/min is a different estimand.
 
-\emph{Part (b).} Fix a scene $s$, risk level $\alpha_{\mathrm{cert}}\in(0,1)$, and a realized initial post-lock filtration $(\mathcal{F}_t)_{t\ge 0}$ (excluding locking frames) whose fixed lock $\hat\theta_m$ retains at least one physically clear sweep $g^\star \in \Gfam(\hat\theta_m)$. Let $0 < p_0 < 1$, let $p_0 \le \beta_t(g) \le 1$ and $I_t(g)\in\{0,1\}$ be $\mathcal{F}_{t-1}$-predictable, and define $E_0(g)=1$ and
-\[
-  E_t(g) = E_{t-1}(g)\!\left[1 + I_t(g)\,\frac{(\beta_t(g)-p_0)(X_t(g)-p_0)}{p_0(1-p_0)}\right],
-  \qquad X_t(g) \in [0,1].
-\]
-For every $t \ge 1$, the multiplicative update factor is nonnegative: when $I_t(g)=0$ it equals $1$; when $I_t(g)=1$, its linear minimum over $X_t(g)\in[0,1]$ occurs at $X_t(g)=0$, where
-\[
-  1 - \frac{(\beta_t(g)-p_0)}{1-p_0} = \frac{1-\beta_t(g)}{1-p_0} \ge 0.
-\]
-Hence $E_t(g^\star) \ge 0$ for all $t \ge 0$ by induction. Taking conditional expectation given $(\mathcal{F}_{t-1}, s)$ and using $\mathcal{F}_{t-1}$-predictability of $E_{t-1}(g^\star)$, $\beta_t(g^\star)$, and $I_t(g^\star)$ gives
-\[
-  \mathbb{E}[E_t(g^\star)\mid \mathcal{F}_{t-1}, s]
-  = E_{t-1}(g^\star)\!\left[1 + \frac{\beta_t(g^\star)-p_0}{p_0(1-p_0)}\,\mathbb{E}\!\left[I_t(g^\star)(X_t(g^\star)-p_0)\,\middle|\,\mathcal{F}_{t-1}, s\right]\right].
-\]
-Since $\beta_t(g^\star) \ge p_0$ and the conditional clear-sweep null requires $\mathbb{E}[I_t(g^\star)(X_t(g^\star)-p_0)\mid \mathcal{F}_{t-1}, s] \le 0$ (equivalently $\mathbb{E}[X_t(g^\star)\mid \mathcal{F}_{t-1}, s] \le p_0$ on $\{I_t(g^\star)=1\}$), we obtain $\mathbb{E}[E_t(g^\star)\mid \mathcal{F}_{t-1}, s] \le E_{t-1}(g^\star)$, so $(E_t(g^\star))_{t\ge 0}$ is a nonnegative supermartingale with $E_0(g^\star)=1$.
+The 19 outcomes and five contrasts define 95 separate families, each spanning nine conditions. The signed-rank calculation rounds differences to 12 decimal places, drops zeros and uses average ranks for ties. It evaluates the two-sided permutation distribution of signs. This test assumes exchangeability of signs under the null. Intervals instead resample the mean paired difference. The bootstrap uses 20,000 draws with seed 97041 for the single-bay study and 10,000 with seeds 120226 and 20261203 for the fleet and combined studies. The main fleet and combined comparisons reuse seeds 8000000--8000049. Fleet replication uses 9000000--9000049.
 
-Whenever simultaneous family-wide closure occurs at some time $t \ge 1$, i.e., $\min_{g\in\Gfam} E_t(g) \ge 1/\alpha_{\mathrm{cert}}$, the fixed witness $g^\star \in \Gfam$ necessarily satisfies $E_t(g^\star) \ge 1/\alpha_{\mathrm{cert}}$. Applying Ville's inequality to $(E_t(g^\star))_{t\ge 0}$ conditional on $(s, \mathcal{F}_0)$ yields
-\[
-  \Pr\!\left(\exists t\ge 1 : \min_{g\in\Gfam} E_t(g) \ge \frac{1}{\alpha_{\mathrm{cert}}} \,\middle|\, s, \mathcal{F}_0\right)
-  \le \Pr\!\left(\exists t\ge 1 : E_t(g^\star) \ge \frac{1}{\alpha_{\mathrm{cert}}} \,\middle|\, s, \mathcal{F}_0\right)
-  \le \alpha_{\mathrm{cert}},
-\]
-without any union-bound factor $K$ regardless of spatial correlation across corridors. As documented in Section~3.1 of the main text, mid-episode alarm activation in \texttt{meas\_perception.py} replays filtered history to reconstruct the lock on the triggering frame itself; Proposition~1(b) strictly covers the pre-locked $\mathcal{F}_{t-1}$-predictable branch, leaving activation-frame replay updates outside this inequality.
-\end{proof}
-
-\subsection{Theorem 2 and Corollary 2.1: Scene-Level Risk Decomposition and Three Semantic Error Boundaries}
-
-\begin{proof}[Proof of Theorem 2]
-Let $R_{\mathrm{loss}} = \{\Gfam(\hat\theta_m)\text{ retains no feasible sweep}\}$ and $\delta_{\mathrm{reg}} = \Pr(R_{\mathrm{loss}}\mid s)$. Under the single-lock assumptions (no closure prior to locking, and every retaining-lock closure implies witness crossing in Proposition~1(b)), partitioning $F_{\mathrm{close}}$ by $R_{\mathrm{loss}}$ and $R_{\mathrm{loss}}^c$ gives
-\begin{align*}
-  \Pr(F_{\mathrm{close}}\mid s)
-  &= \Pr(F_{\mathrm{close}}\cap R_{\mathrm{loss}}\mid s) + \Pr(F_{\mathrm{close}}\cap R_{\mathrm{loss}}^c\mid s) \\
-  &\le \delta_{\mathrm{reg}} + \mathbb{E}\!\left[\mathbf{1}\{R_{\mathrm{loss}}^c\}\,\Pr(F_{\mathrm{close}}\mid s, \mathcal{F}_0)\,\middle|\,s\right]
-  \le \delta_{\mathrm{reg}} + (1-\delta_{\mathrm{reg}})\alpha_{\mathrm{cert}}.
-\end{align*}
-Sharpness holds under these two constraints by constructing a policy that declares closure with probability $1$ on $R_{\mathrm{loss}}$ and attains boundary probability $\alpha_{\mathrm{cert}}$ on $R_{\mathrm{loss}}^c$. If repeated re-locking attempts occur within one static epoch (independent or dependent), risk budgets must be allocated cumulatively across attempts.
-\end{proof}
-
-\begin{proof}[Proof of Corollary 2.1]
-\emph{(L0)} Let $Z = \sum_{i=1}^n \xi_i$ with independent $\xi_i \sim \mathrm{Bernoulli}(\eta)$, $\eta \in [0, 1/2)$. For any $\theta > 0$, Markov's inequality gives
-\[
-  \Pr(Z \ge n/2) \le \mathrm{e}^{-\theta n/2}\,(1 - \eta + \eta \mathrm{e}^\theta)^n.
-\]
-Minimizing at $\mathrm{e}^\theta = (1-\eta)/\eta > 1$ yields $(1-\eta + \eta \mathrm{e}^\theta)\mathrm{e}^{-\theta/2} = 2\sqrt{\eta(1-\eta)}$, proving $\Pr(Z \ge n/2) \le [2\sqrt{\eta(1-\eta)}]^n$.
-
-\emph{(L1)} Replacing $(n,\eta)$ by a pre-observation fixed count $h$ of independently corrupted views each falling outside a clearance-preserving coordinate box with probability at most $q < 1/2$, strict-majority failure occurs only when at least $h/2$ views fall outside the box, yielding $\delta_{\mathrm{reg}} \le [2\sqrt{q(1-q)}]^h$. For a visible surface patch carrying independent binary labels with per-view flip probabilities $q_i$, exact unanimity (silent alarm) occurs when either all $h$ views flip or none flip, giving exact probability $\prod_{i=1}^h q_i + \prod_{i=1}^h (1-q_i)$.
-
-\emph{(L2)} Consider two worlds $w_{\mathrm{mis}}$ (target patch persistently mislabeled as obstacle) and $w_{\mathrm{obs}}$ (true abutting obstacle occupying the same patch with hidden seam) having identical depth, radiance, and conditional observation kernels across every admissible passive view. By induction over passive view histories (under any deterministic or randomized passive policy depending only on past observations), the induced transcript distributions satisfy $P_{\mathrm{mis}} = P_{\mathrm{obs}}$ identically, so $D_{\mathrm{KL}}(P_{\mathrm{mis}}\|P_{\mathrm{obs}}) = 0$. Consequently every passive alarm rule has equal alarm probability under both worlds, and every binary classifier has error probability $1/2$ under equal priors.
-\end{proof}
-
-\subsection{Theorem 3 and Corollary 3.1: Submodular Coverage, Resolution, Separation, and Price Invariance}
-
-\begin{proof}[Proof of Theorem 3]
-Fix a belief $b_t$ with nonnegative voxel weights $w_t(u) = \sum_{g\in\mathcal{G}_t^{\mathrm{amb}}} \pi_t(g)\mathbf{1}\{u\in\Csw(g)\} \ge 0$ and nonnegative binary entropies $H(p_t(u)) \ge 0$. For any $V_1 \subseteq V_2 \subseteq \mathcal{V}$ and view $v \in \mathcal{V}$, the marginal gain is
-\begin{align*}
-  F_t(V_1\cup\{v\}) - F_t(V_1)
-  &= \sum_{u\in \Omega_t(v)\setminus\bigcup_{v'\in V_1}\Omega_t(v')} w_t(u)H(p_t(u)) \\
-  &\ge \sum_{u\in \Omega_t(v)\setminus\bigcup_{v'\in V_2}\Omega_t(v')} w_t(u)H(p_t(u))
-  = F_t(V_2\cup\{v\}) - F_t(V_2) \ge 0,
-\end{align*}
-so $F_t$ is normalized, monotone, and submodular. By Nemhauser--Wolsey--Fisher (1978), $k_{\mathrm{view}}$-step greedy maximization achieves $F_t(A_{k_{\mathrm{view}}}) \ge [1-(1-1/k_{\mathrm{view}})^{k_{\mathrm{view}}}]F_t(V^\star) \ge (1-1/\mathrm{e})F_t(V^\star)$.
-
-For exact single-voxel revelation of $u \in \mathcal{U}_t$, if $u$ is occupied (probability $p_t(u)$), all $d_t(u)$ incident ambiguous corridors become blocked; if $u$ is free (probability $1-p_t(u)$), precisely the $s_t(u)$ ambiguous corridors for which $u$ is the sole remaining unknown become certified free. Taking expectation gives $\mathbb{E}[N_{\mathrm{res}}\mid b_t, \text{reveal } u] = p_t(u)d_t(u) + (1-p_t(u))s_t(u)$.
-
-For volumetric separation, construct a bay containing one ambiguous corridor with $c \ge 1$ independent fair unknown voxels visible from a single view $v_{\mathrm{corr}}$, plus $n_{\mathrm{dist}}$ disjoint off-corridor distractor views each revealing $c+1$ independent fair unknown voxels (zero corridor incidence). Then $|\mathcal{U}_t| = c + n_{\mathrm{dist}}(c+1) \le 2c(n_{\mathrm{dist}}+1)$. CDG assigns score $c$ to $v_{\mathrm{corr}}$ and $0$ to every distractor view, resolving the bay in $T_{\mathrm{CDG}}=1$ view; generic volumetric IG scores each distractor $c+1 > c$, exhausting all $n_{\mathrm{dist}}$ distractors before selecting $v_{\mathrm{corr}}$, so $T_{\mathrm{IG}}/T_{\mathrm{CDG}} = n_{\mathrm{dist}}+1 \ge |\mathcal{U}_t|/(2c)$.
-\end{proof}
-
-\begin{proof}[Proof of Corollary 3.1]
-Let $S_\omega(v) = \omega_{\mathrm{blk}} B_t(v) + \omega_{\mathrm{cert}} C_t(v)$ and $Q_\omega(v) = S_\omega(v) + 0.2 F_t(\{v\})$ for arbitrary positive pairs $\omega = (\omega_{\mathrm{blk}}, \omega_{\mathrm{cert}}) > 0$. If $v^\star$ simultaneously maximizes $B_t$ and $C_t$, then $S_\omega(v^\star) \ge S_\omega(v)$ for all $v$ and all $\omega > 0$ (and if it also maximizes $F_t(\{v\})$, then $Q_\omega(v^\star) \ge Q_\omega(v)$). Conversely, if $B_t(v^\star) < \max_v B_t(v)$, letting $\omega_{\mathrm{blk}} \to \infty$ with $\omega_{\mathrm{cert}}=1$ forces $S_\omega(v^\star) < \max_v S_\omega(v)$ (and similarly for $C_t$ as $\omega_{\mathrm{cert}} \to \infty$); for $Q_\omega$, letting $\omega_{\mathrm{blk}}, \omega_{\mathrm{cert}} \to 0^+$ requires $F_t(\{v^\star\}) = \max_v F_t(\{v\})$. Finally, if $\max_v B_t(v) - B_t(v^\star) \le \varepsilon$ and $\max_v C_t(v) - C_t(v^\star) \le \varepsilon$, then for every $v$,
-\[
-  S_\omega(v) - S_\omega(v^\star) \le (\omega_{\mathrm{blk}}+\omega_{\mathrm{cert}})\varepsilon,
-  \qquad
-  Q_\omega(v) - Q_\omega(v^\star) \le (\omega_{\mathrm{blk}}+\omega_{\mathrm{cert}})\varepsilon + 0.2[\max_{v'} F_t(\{v'\}) - F_t(\{v^\star\})]. \qedhere
-\]
-\end{proof}
-
-\subsection{Proposition 4: Exact Depth-Two Unlocking over Singleton-Blocker Rows}
-
-\begin{proof}
-Restrict attention to eligible singleton-blocker rows ($B(g)=\{j\}$) under the observed single-object removal abstraction (a valid prerequisite stroke removes its source cluster from all modeled incidences and follower footprints without introducing new blockers). Any depth-two unlocking sequence $[\xi_1, \xi_2]$ unlocking an eligible singleton row must finish with a valid stroke $\xi_2 = (j, d)$ for some $j \in \mathcal{S}$. If $P(j,d) = \varnothing$, $\xi_2$ unlocks the row directly at cost $c_{jd}$. If $|P(j,d)| \ge 2$, no single prerequisite stroke can clear all blockers of $(j,d)$. If $P(j,d) = \{l\}$ with $l \ne j$, a single prerequisite stroke $\xi_1$ makes $(j,d)$ collision-free if and only if $\xi_1$ is a valid free stroke on cluster $l$ ($P(l,d')=\varnothing$), whose minimum cost is $c_{\mathrm{free}}(l) = \min_{d': (l,d')\in\mathcal{A}_{\mathrm{push}}, P(l,d')=\varnothing} c_{ld'}$ (with $\min\varnothing = +\infty$). Computing $\mathcal{S}$ from the precomputed $K\times J$ incidence matrix takes $O(KJ)$ time; computing $c_{\mathrm{free}}(l)$ across $J$ clusters and $D_{\mathrm{dir}}$ directions takes $O(J D_{\mathrm{dir}})$ time and space; checking all $(j,d)$ pairs and evaluating prerequisites takes $O(J^2 D_{\mathrm{dir}})$ time (since $|P(j,d)|$ checks scan at most $J$ conflict entries), giving total time $O(KJ + J^2 D_{\mathrm{dir}})$ and auxiliary space $O(J D_{\mathrm{dir}})$.
-\end{proof}
-
-\subsection{Proposition 5: Pathwise Epoch Safety and Bounded Direct Opportunistic Repair}
-
-\begin{proof}
-Because every physical \texttt{Clear} or \texttt{Grasp} start executes only after acquiring the exclusive bay service lock and verifying $e_{\mathrm{cmd}} = e_m$ (together with certificate validity) inside the same atomic critical section where displacing pushes and target turnovers increment the non-reused integer epoch $e_m$, no physical state change can interleave between epoch verification and execution start. Hence every admitted physical start satisfies $e_{\mathrm{cmd}} = e_m$, yielding $N_{\mathrm{stale}} = \sum_{\text{physical Clear/Grasp starts}} \mathbf{1}\{e_{\mathrm{cmd}} \ne e_m\} = 0$ pathwise under arbitrary finite delays and packet drops.
-
-For direct opportunistic repair, upon receiving a bay-$m$ update, the protocol evaluates opportunistic switching exclusively for en-route robots holding live unexpired leases that belong to bay $m$'s designated neighborhood $\mathcal{N}_r(m)$ ($|\mathcal{N}_r(m)| \le \kappa_{\max}$) and achieve $\Delta U_i(m) > \tau_{\mathrm{rep}}$ after local matching nominates bay $m$. Therefore $\Rdir(m) \subseteq \mathcal{N}_r(m)$ and $|\Rdir(m)| \le \kappa_{\max}$ on every source update. Downstream intention messages emitted by robots in $\Rdir(m)$ may induce cascaded re-evaluations outside $\mathcal{N}_r(m)$, so $\kappa_{\max}$ bounds direct opportunistic eligibility rather than total cascaded reach.
-\end{proof}
-
-\section{Extended Calibration, Price-Swap, and Reproducibility Summary}
-
-\subsection{Online LR Activation-Frame vs.\ Strictly Pre-Locked Calibration Counts}
-
-Table~\ref{tab:supp_cal} reports the full 6-condition calibration split comparing activation-inclusive online LR opportunities (\texttt{online\_lr\_active}) against strictly pre-locked opportunities (\texttt{strict\_previous\_guard\_lock}), alongside fixed-lock clear-\texttt{V} sweeps ($0/10{,}560$ total false hits).
-
-\begin{table}[h]
-\centering
-\caption{Calibration split diagnostics across six non-persistent sensor regimes (blocked \texttt{B} update opportunities and clear \texttt{V} diagnostics; hits/opportunities).}
-\label{tab:supp_cal}
-\small
-\begin{tabular}{lrrrr}
-\toprule
-Condition & \texttt{B} online LR & \texttt{B} strict pre-lock & \texttt{V} online (both) & \texttt{V} fixed-lock sweeps \\
-\midrule
-Nominal & 230 / 248 & 68 / 80 & 0 / 0 & 0 / 1,680 \\
-$2\times$ depth noise & 188 / 200 & 27 / 33 & 0 / 0 & 0 / 1,056 \\
-5\% pixel flip & 2,736 / 2,951 & 2,736 / 2,951 & 0 / 0 & 0 / 1,962 \\
-10\% pixel flip & 2,730 / 2,939 & 2,730 / 2,939 & 0 / 0 & 0 / 1,958 \\
-Var.\ patch (3--5 px) & 2,657 / 2,997 & 2,657 / 2,997 & 0 / 0 & 0 / 1,990 \\
-Fixed $5\times 5$ patch & 2,562 / 2,948 & 2,562 / 2,948 & 0 / 0 & 0 / 1,914 \\
+\refstepcounter{table}\textbf{Table \thetable. Team compositions in Figure 7a.} Each column counts robots with precisely the skills shown. A robot with two skills can perform either service, one at a time.
+\par\smallskip
+{\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule Team & Scout & Clearer & Picker & Scout--picker & Clearer--picker\\\midrule
+SA & 3 & 3 & 3 & 0 & 0\\
+MA & 3 & 0 & 0 & 3 & 3\\
+Clearer limit & 4 & 1 & 4 & 0 & 0\\
+Scout limit & 1 & 4 & 4 & 0 & 0\\
+Picker limit & 4 & 4 & 1 & 0 & 0\\
+Skewed-MA & 6 & 0 & 0 & 1 & 2\\
 \bottomrule
-\end{tabular}
-\end{table}
+\end{tabular*}}\par\medskip
+\head{What the software checks}
+The release includes the single-bay episode index, recorded shelf trajectories, fleet arrays, combined episode records, controller code and frozen weights. The paired audit reconstructs differences from the records. Its 1,919 rows include all 855 combined tests and separate the number of discordant pairs from the estimated difference. The figure and table scripts read the released data. Four files supply signed errors and push reasons in all 1,400 V evaluations of Full with clearing, first-fit timing, joint registration and retrieval counts, and disagreements by class. The finite and symbolic examples in the theory directory check consequences of the mathematical statements. A separate audit checks the calibration and dispersion terms in Table 2, the opportunities in Table S4 and the pooled timings in Table 6. Its inputs include single-camera fits, trial counts and 430,936 individual scheduler call times.
 
-\subsection{313-Belief Reciprocal Shadow-Price Swap Breakdown}
+\head{Replaying a trace and choosing actions again}
+The reported runs were generated on Linux x86-64, with Python 3.12.3, NumPy 1.26.4 and Torch 2.6.0 for the combined experiment. The software includes a separate test that runs controllers on new observations. A macOS arm64 check agreed with the frozen source run on that same machine. It also matched both archived online traces for seed 1900009. For seed 2600000 the first observation agreed but the chosen next camera was 12 instead of 7 and the fresh run aborted. Applying the eight archived commands to the reconstructed scene reproduced the recorded outcome. The original run did not save every candidate score needed to explain the divergence.
 
-Table~\ref{tab:supp_price} summarizes the 313 fixed development beliefs (seeds \texttt{460110}--\texttt{460115}), contrasting the admissible-view Eq.~(7) score (coverage weight $0.2$, excluding visited views) against the all-13-view zero-weight sensitivity probe. On episode \texttt{460110}, bay 16, prefix \texttt{[12]}, both reciprocal prices under weight $0.2$ select view 3 whereas unpriced local $F_t$ alone advances to view 5, confirming that reciprocal price stability does not imply equivalence to unpriced $F_t$.
-
-\begin{table}[h]
-\centering
-\caption{Reciprocal shadow-price swap diagnostics across 313 fixed development beliefs.}
-\label{tab:supp_price}
-\small
-\setlength{\tabcolsep}{4.5pt}
-\begin{tabular}{llrrrr}
-\toprule
-Price Pair & Weight & Raw ($\mathrm{rtol}=0$) & Stable ($10^{-6}$) & Max Rel.\ Gap & Visited (L / R) \\
-\midrule
-Registered $(0.25, 4)\leftrightarrow(4, 0.25)$ & 0.2 & 35 & 0 / 313 & $1.761\times 10^{-7}$ & 0 / 0 \\
-Registered $(0.25, 4)\leftrightarrow(4, 0.25)$ & 0.0 (all 13) & 38 & 0 / 313 & $1.336\times 10^{-7}$ & 193 / 193 \\
-Clipped endpoints & 0.2 & 35 & 0 / 313 & $1.440\times 10^{-7}$ & 0 / 0 \\
-Clipped endpoints & 0.0 (all 13) & 38 & 0 / 313 & $1.551\times 10^{-7}$ & 193 / 193 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{Artifact Verification}
-
-Every dataset, trajectory log, proof-verification check, and figure source is archived at \url{https://github.com/perceptie/coral2-active-corridor-measurement}. Running \texttt{python3 verify\_artifact.py} from the repository root verifies the complete \texttt{SHA256SUMS} manifest, all 59,170 benchmark records and 313 fixed beliefs, the exact online trajectories (\texttt{1900009} and \texttt{2600000}), and all five symbolic and finite-model proof verification suites.
-
+The same cross-platform check reproduced all seven compared fields in one of six fleet samples and an entire row in one of 36 combined samples at a single seed. These are software diagnostics, not additional performance estimates. Recomputing the statistics from stored records is independent of the ability to generate identical new trajectories. Full batch aggregation also requires intermediate logs and historical solver inputs outside the public package. The recorded scheduler times depend on the original shared host and load.
 \end{document}

@@ -1,0 +1,9 @@
+sensor,D_win,D_loss,V_win,V_loss,B_win,B_loss
+nominal,0,0,8,4,11,7
+2x_depth,0,11,26,7,27,21
+3x_depth,0,0,41,7,40,19
+pixel_flip_5pct,0,0,0,0,6,21
+pixel_flip_10pct,0,0,0,0,5,23
+structured_patch_e3,0,0,0,0,5,29
+structured_patch_5x5,0,0,0,0,1,19
+view_persistent_3d_mislab,0,0,0,0,0,0

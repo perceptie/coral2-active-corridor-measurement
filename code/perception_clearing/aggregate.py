@@ -233,23 +233,24 @@ def suites(stage):
 
 def metadata():
     assert np.__version__=='1.26.4' and torch.__version__=='2.6.0+cu124' and pulp.__version__=='3.3.2'
-    refs=read(m.FROZEN/'frozen_config.json')['code_and_reference_sha256']
+    release=OUT.parents[1]
+    manifest={name:h for h,name in (line.split('  ',1) for line in (release/'SHA256SUMS').read_text().splitlines())}
     sources={}
-    for old,h in refs.items():
-        src=old.replace('coral2_code','coral2_code').replace('coral2_code','coral2_code/explore_scripts').replace('simulator_code/code','phase1_code').replace('simulator_code/experiments','phase1_code/experiments').replace('simulator_code/results','assets/phase1_results')
-        assert sha((m.WORKSPACE/src).read_bytes())==h
-        sources[src]=h
-    assert len(list((ASSETS/'scene_suites').glob('*.json')))==210
+    for p in [*m.SIMULATOR.rglob('*.py'), *OUT.glob('*.py'), OUT/'frozen_config.json', OUT/'scene_index.json']:
+        name=str(p.relative_to(release))
+        assert sha(p.read_bytes())==manifest[name],name
+        sources[name]=manifest[name]
+    assert len(SCENE_INDEX)==210
     def digest(paths):
         return sha(pack({p.name:sha(p.read_bytes()) for p in paths}))
-    return dict(host=platform.node(),python=sys.version,platform=platform.platform(),python_executable=sys.executable,
+    return dict(host=platform.machine(),python=sys.version,platform=platform.platform(),python_executable=Path(sys.executable).name,
                 torch=str(torch.__version__),numpy=np.__version__,pulp=pulp.__version__,
                 workers=42,threads={k:os.environ[k] for k in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS')},
-                suite_manifest_sha256=digest((ASSETS/'scene_suites').glob('*.json')),
+                suite_manifest_sha256=sha((OUT/'scene_index.json').read_bytes()),
                 raw_episode_shards_sha256=digest((OUT/'rows').glob('*.json')),
                 raw_metrology_shards_sha256=digest((OUT/'probes').glob('*.json')),
-                code_sha256={p.name:sha(p.read_bytes()) for p in [*OUT.glob('*.py'),OUT/'run',OUT/'run_probes']},
-                verified_upstream_sha256=sources,frozen_config_sha256=sha((m.FROZEN/'frozen_config.json').read_bytes()),
+                code_sha256={p.name:sha(p.read_bytes()) for p in OUT.glob('*.py')},
+                verified_upstream_sha256=sources,frozen_config_sha256=sha((OUT/'frozen_config.json').read_bytes()),
                 thresholds=TH,p0=m.GRID[0].p0,beta=.9,alpha_default=.05,controller_params=PARAMS,
                 simulation=asdict(SimConfig()),splits=SPLITS,method_names=NAMES,
                 depth_noise_scale=DEPTH,pixel_flip_probability=FLIPS,patch_size=PATCH,
@@ -266,7 +267,7 @@ NOTES={
  'risk':'Use first pre-clear lock throughout for comparability, including v1 and the unguarded Full branch which can refit. Record separately whether the pose at actual closure was infeasible. Infeasible means no physically feasible registered corridor. Joint means retaining and falsely closed per 100 V. Conditional denominator is feasible locks. Where it is zero the conditional probability is undefined. Do not infer a theorem for a moving anchor.',
  'inference':'Percentile CIs (20,000 replicates, seed 97041) resample common seed blocks retaining D/V/B triplets or within SKU for natural bays. Exact two-sided McNemar uses discordant bay pairs. The bootstrap accounts for triplet dependence. The bay-level test assumes independence between pairs. Intervals are pointwise and unadjusted. Median difference is the difference of marginal medians under paired resampling. The median of paired deltas is separate. CP limits are one-sided 95%. Rates are fractions unless named pp.',
  'timing':'Measured wall-clock ms from perf_counter_ns under parallel load. Dep search is the incremental second stage only, per invoked search. Full planner times cover each plan() call including object fitting and single-stroke search. policy_act is provided for all controllers. Empty timing distributions are inapplicable. unsolved<=2 denotes no solution in the depth-two action library. Other actions might succeed.',
- 'reproduce':'From perception_clearing on compute-node run ./run check_parity.py, ./run evaluate.py chain raw cal held blind, bash run_probes, ./run replay_check.py, ./run aggregate.py, ./run report.py, ./run verify.py. Wall times and hashes including wall times will vary.'}
+ 'reproduce':'For the supported simulation checks see supplementary/RUNTIME.md. Wall times and hashes including wall times will vary.'}
 
 def main():
     audit=load()

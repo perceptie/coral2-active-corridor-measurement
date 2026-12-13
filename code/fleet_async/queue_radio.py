@@ -3,8 +3,7 @@ from radio_audit import *
 import fcntl
 def worker(idx):
     if idx==0 and int(sys.argv[1])==46 and not (ROOT/"parity.json").exists():
-        import parity_probe
-        parity_probe.run()
+        raise FileNotFoundError("The historical comparison needs the released parity.json")
     total=0
     for job in jobs(['strict','radio2','radio1','radio0','stop']):
         g,e=job

@@ -72,9 +72,11 @@ def design():
 
 
 @lru_cache(maxsize=8)
-def checkpoint(runs, method, regime, seed, device):
+def checkpoint(runs, method, regime, seed, device, *, model_dir=None):
     path=run_path(runs,method,regime,seed)
-    x=torch.load(path/"best.pt",map_location="cpu",weights_only=False)
+    if model_dir is not None:
+        path=Path(model_dir)/path.name
+    x=torch.load(path/"best.pt",map_location="cpu",weights_only=True)
     if (x["config"]["method"],x["config"]["training_regime"],x["config"]["seed"])!=(method,regime,seed):
         raise ValueError(f"mismatched checkpoint {path}")
     model=Model(share_intention=VARIANTS[method].use_intention)

@@ -2,15 +2,11 @@
 from functools import lru_cache
 from pathlib import Path
 import json
-import sys
 import time
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent
-PHASE1 = ROOT.parent / 'phase1_code'
-for path in [PHASE1/'code', PHASE1, PHASE1/'experiments']:
-    if str(path) not in sys.path:
-        sys.path.append(str(path))
+CHECKPOINTS = ROOT.parents[1] / 'checkpoints'
 from fleet_core import pipe
 from fleet_core.core import row
 PARAMS = json.loads((ROOT/'locked.json').read_text())['params']
@@ -60,7 +56,7 @@ class EdgePotential:
 def load_policy(seed=101):
     if seed not in SEEDS:
         raise ValueError(f'Unknown training seed {seed}')
-    with np.load(ROOT/'weights'/f'hybmatch_{seed}.npz', allow_pickle=False) as data:
+    with np.load(CHECKPOINTS/'coral2_models/hybmatch'/f'hybmatch_{seed}.npz', allow_pickle=False) as data:
         return EdgePotential([data[f'arr_{i}'] for i in range(len(SHAPES))])
 
 def dispatch(env, policy=None, params=None):

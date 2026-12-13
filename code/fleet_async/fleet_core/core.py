@@ -1,7 +1,7 @@
 import json, pickle, os
 from pathlib import Path
 import numpy as np
-from .physical import Slot, NODES, ROOT, PHASE1
+from .physical import Slot, NODES, ROOT
 from .calibrate import slot_key, predictors
 from marl.env_wrapper import EventEnv, RULE
 BASE_SCHED = ROOT/'e2'

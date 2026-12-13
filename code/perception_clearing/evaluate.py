@@ -137,6 +137,8 @@ if __name__=='__main__':
     args=parser.parse_args()
     assert 1<=args.workers<=44
     assert all(os.environ[k]=='1' for k in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS'))
+    for directory in ('rows','online'):
+        (OUT/directory).mkdir(exist_ok=True)
     queue=jobs(args.stages)
     start=time.time()
     print(len(queue),'jobs',args.workers,'workers',flush=True)

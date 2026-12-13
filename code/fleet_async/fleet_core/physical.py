@@ -8,7 +8,6 @@ from coral.corridor_belief import _visibility_graph, N
 from marl.env_wrapper import Bay, scene_template
 
 ROOT = Path(__file__).resolve().parents[1]
-PHASE1 = ROOT.parent / 'phase1_code'
 NODES = {}
 
 @lru_cache(maxsize=1536)

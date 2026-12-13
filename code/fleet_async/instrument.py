@@ -1,7 +1,11 @@
-"""Rebuild the FLEET_DIR radio from the supplied benchmark source with passive probes only."""
+"""Rebuild passive probes from an uninstrumented source for an optional comparison."""
+import argparse
 from pathlib import Path
-root=Path(__file__).resolve().parent
-s=(root.parent/'coral2_code/exp_fleet_async/fleet_core/radio.py').read_text()
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('source',type=Path,help='Uninstrumented radio source')
+parser.add_argument('output',type=Path,help='New file for the instrumented code')
+args=parser.parse_args()
+s=args.source.read_text()
 def insert(old,new):
     global s
     assert s.count(old)==1
@@ -49,4 +53,5 @@ insert("            if self.state[i]==1 and cause in self.belief_ids:self.blast[
                     else:self.revision_triggers['other_one_hop']+=1
                 elif msg is None:self.revision_triggers['local']+=1
                 else:self.revision_triggers['intent']+=1""")
-(root/'fleet_core/radio.py').write_text(s)
+with args.output.open('x') as f:
+    f.write(s)

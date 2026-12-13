@@ -1,67 +1,47 @@
-# Reproducibility and Verification Guide
+# Reproducing the analysis
 
-**Active Corridor Measurement, Coupled Multi-Step Clearing, and Asynchronous Multi-Robot Coordination for Occluded Shelf Retrieval**  
-Zixi Wang and Weimin Wu · Zhejiang University
+Start at the repository root. Use a fresh environment. For the archived checks install NumPy and SymPy as shown in the [README](../README.md). For plots add Matplotlib and Pillow. For a full development environment use `python -m pip install -r requirements.txt`. The optional controller sample is separate and also requires a C++17 compiler for the team studies. See [runtime](RUNTIME.md) for exact comparisons with the archive.
 
----
+## Check the reports
 
-## 1. Environment Setup
-
-Install the minimal Python environment (Python 3.10–3.12 tested; CPU-only execution suffices for all verification checks and figure builds):
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+```sh
+python verify_artifact.py
+python supplementary/audit_pairs.py --check
+python supplementary/audit_diagnostics.py
+python figures/scripts/tables.py
+diff -u supplementary/paths.csv build/paths.csv
+diff -u supplementary/classes.csv build/classes.csv
+diff -u supplementary/registration.csv build/registration.csv
 ```
 
-To use the optional C++ rectangular linear-assignment accelerator in `code/fleet_async/fleet_core/` (falling back automatically to SciPy if absent):
+The first command includes both audits. It verifies the SHA-256 list before testing archived statistics, redoing the pair audit and running the theory code in a temporary directory. The five examples and finite checks complement the analytical [proofs](../theory/formal_proofs.md). Run `python theory/verify_theory.py` only to replace the checked-in report with a report for your local environment.
 
-```bash
-cd code/fleet_async/fleet_core
-g++ -O3 -fPIC -shared -std=c++17 assignment.cpp -o libassign.so
+The [audit source](audit_pairs.py) specifies the estimands, block keys, tests, resampling and seeds. Use `--write` instead of `--check` only to replace [paired_results.csv](paired_results.csv). Read every row as left minus right. The paired audit uses episode arrays. Summary statistics in the plotting and table code also use archived aggregations. The three datasets have 59,170 records in total. Triplets, repeated policies, weight sets and shared environments introduce dependence. The 313 camera-price probes concern fixed development beliefs.
+
+[Position histories](positions.csv) are a projection of the original Full evaluation records in view-resolvable bays with clearing enabled. The first accepted estimate has signed horizontal errors dx and dy in mm. First guarded indicates that consensus was active at that fit. Empty first closure and clear reason fields denote no such event. The verifier joins the histories to all 1,400 corresponding public rows, checks radial errors and outcomes and reproduces the budget-triggered push counts. Each scene hash is shared across its 14 sensor settings.
+
+The [first-view counts](registration.csv) retain the observation cost of registration. The last two columns of [paths.csv](paths.csv) partition recoveries by whether a push took place. A missing radius is shown as two dashes.
+
+The [table script](../figures/scripts/tables.py) writes LaTeX rows to `build/`. The article uses budget, joint, arms, scale, radio and matrix. The supplement uses scan, blind, operating, cal and exposure1 through exposure3. Its distributed inputs are beside [online_supplement.tex](online_supplement.tex). To rebuild without changing tracked output, copy those TeX files to a temporary folder and run pdfLaTeX twice there.
+
+## Recompute measurement and timing diagnostics
+
+[The diagnostic audit](audit_diagnostics.py) reconstructs the statistics behind Tables 2, 6 and S4 independently of the table generator. It uses two additional files projected from the archived calibration, probe and scheduler records. These are inputs from the same simulation runs.
+
+* [Registration inputs](registration_inputs.json.gz) is compressed JSON. Each row begins with sensor condition, scene seed and bay class. Calibration rows add the policy and two signed errors in mm. Evaluation rows add the policy, projected depth variance in squared mm and 13 one-camera proposals in mm, with missing proposals encoded as null. Only V and B contribute to the dispersion calculation. The fixed probes record camera, trial count, hits, eligible trials and eligible hits per frame. Online rows retain the trial tuples with the observation index, opportunities, hits and whether a guarded lock was already present.
+* [Scheduler calls](scheduler_calls.json.gz) is a compressed JSON array with one row per recorded episode in the two Table 6 methods. Each row contains the system size, method, environment seed, weight seed (zero for PipeMatch) and an array of measured call durations in nanoseconds. Pool these arrays before computing the percentile. New timings depend on the host and load.
+
+## Rebuild nine figures
+
+The [figure scripts](../figures/scripts/) read `data/` and write `build/` by default. Override with `CORAL_DATA` and `CORAL_BUILD`. Use Blender 5.2, LibreOffice with `soffice` on PATH, Poppler with `pdftoppm`, and Times New Roman for the reference typography. The PowerPoint writer uses the native shape backend at [CVPR-Figure revision 8adb0d6](https://github.com/ChizkiyahuOhayon/CVPR-Figure/tree/8adb0d6b881ed0c8643657ccd1b2f43258d4a3d1).
+
+```sh
+python figures/scripts/draw.py
+blender -b --factory-startup --python-exit-code 1 -P figures/scripts/render_shelves.py
+python figures/scripts/draw.py --plates
+git clone https://github.com/ChizkiyahuOhayon/CVPR-Figure.git build/CVPR-Figure
+git -C build/CVPR-Figure checkout 8adb0d6b881ed0c8643657ccd1b2f43258d4a3d1
+PYTHONPATH="$PWD/build/CVPR-Figure/scripts" python figures/scripts/diagrams.py
 ```
 
----
-
-## 2. One-Command Artifact Verification
-
-Run the standalone verification script from the repository root:
-
-```bash
-python3 verify_artifact.py
-```
-
-The verifier performs four independent checks:
-1. **Manifest Integrity**: Verifies every file listed in `SHA256SUMS`.
-2. **Dataset & Summary Parity**: Validates all four JSON datasets in `data/` (`37,320 + 20,050 + 1,800 = 59,170` simulation records, `313` fixed development beliefs, `855` compound Holm-adjusted tests, zero missing cells, zero non-finite entries) and cross-checks headline metrics against `data/verified_numbers.json`.
-3. **Exact Online Trajectory Parity**: Verifies the byte-identical frontal depth/mask pair for seed `1900009` (`V` vs. `B-1`) and the two-step clearing sequence for seed `2600000` (`B-2`: `+75.2 mm` first push, `4.69 mm` rebinding offset, `74.6 mm` second push, Corridor 14 retrieval).
-4. **Formal Proof Suite**: Executes `theory/verify_theory.py` covering all five verification suites (`40,000` Monte Carlo trajectories for Proposition 1 / Theorem 2, `1,000` joint probability tables for Theorem 3, `500` shadow-price pairs for Corollary 3.1, `500` push instances for Proposition 4, and `200` asynchronous traces for Proposition 5).
-
----
-
-## 3. Mapping Paper Artifacts to Repository Files
-
-| Manuscript Item | Data / Proof Source | Builder / Implementation |
-|---|---|---|
-| Fig. 1 (Matched frontal 3D scene) | `data/exact_trajectories.json` (`1900009`) | `figures/scripts/render_blender_scenes.py`, `figures/scripts/build_blender_figs.py` |
-| Fig. 2 (System architecture) | — | `figures/fig2_system_architecture.pptx`, `figures/scripts/build_pptx_figs.py` |
-| Fig. 3 (Two-step Dep-DAG 3D) | `data/exact_trajectories.json` (`2600000`) | `figures/scripts/render_blender_scenes.py`, `figures/scripts/build_blender_figs.py` |
-| Fig. 4 (Async arrival gate & frontier) | `data/fleet_async_scaling.json` | `figures/fig4_async_arrival_and_frontier.pptx`, `figures/scripts/build_pptx_figs.py` |
-| Fig. 5 & Tables 2–3 (GUM budget, risk partition, calibration) | `data/single_bay_metrology.json` | `code/perception_clearing/meas_perception.py`, `metrology.py`, `figures/scripts/build_data_figs.py` |
-| Fig. 6 & Tables 4–5 (Sensitivity sweeps, ablation, Dep-DAG) | `data/single_bay_metrology.json` | `code/perception_clearing/dag.py`, `staged_planner.py`, `figures/scripts/build_data_figs.py` |
-| Fig. 7 & Tables 6–7 (Complementarity, scaling, leases) | `data/fleet_async_scaling.json` | `code/fleet_async/fleet_core/pipe.py`, `radio.py`, `figures/scripts/build_data_figs.py` |
-| Fig. 8 & Table 8 (Three-fleet compound matrix) | `data/compound_stress_3fleet.json` | `code/compound_stress/matrix.py`, `figures/scripts/build_data_figs.py` |
-| Propositions 1, 4, 5; Theorems 2–3; Corollaries 2.1, 3.1 | `theory/formal_proofs.md`, `supplementary/online_supplement.pdf` | `theory/verify_theory.py` |
-
----
-
-## 4. Regenerating Vector Data Figures
-
-To redraw Figures 5–8 directly from the released JSON datasets in `data/`:
-
-```bash
-python3 figures/scripts/build_data_figs.py
-```
-
-The editable PowerPoint sources (`figures/graphical_abstract.pptx`, `figures/fig2_system_architecture.pptx`, `figures/fig4_async_arrival_and_frontier.pptx`) can be opened directly in Microsoft PowerPoint or LibreOffice Impress, or regenerated via `python3 figures/scripts/build_pptx_figs.py` (requires LibreOffice for PDF export). The 3D shelf renders for Figures 1 and 3 require Blender ($\ge 4.0$) via `figures/scripts/render_blender_scenes.py`.
+The chart command makes Figures 3, 4, 7 and 8. The shelf renderings feed Figures 1 and 5 and the graphical abstract. They use evaluator geometry solely for interpretation. The depth and class images come from recorded observations. The last command writes the graphical abstract and Figures 2 and 6 as editable single-slide PowerPoint files and exports PDFs. When moving shapes in PowerPoint, check line endpoints. Rendering, fonts and PDF metadata can vary by system. The archived PDF files are the layout references.

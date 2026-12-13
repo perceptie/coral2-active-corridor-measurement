@@ -97,8 +97,8 @@ def episode(ep):
 def manifest():
     c2.frozen_config()
     sources={Path(m.__file__).resolve() for m in tuple(sys.modules.values()) if getattr(m,'__file__',None) and Path(m.__file__).is_file() and Path(m.__file__).resolve().is_relative_to(BASE)}
-    sources.update([ROOT/'run',ROOT/'matrix.py',PERC_DIR/'design.py',FLEET_DIR/'locked.json',FLEET_DIR/'posterior.json',FLEET_DIR/'calibration.json',
-                    FLEET_DIR/'fleet_core/libassign.so',BASE/'coral2_code/exp_perc_dag/frozen_config.json'])
+    sources.update([ROOT/'matrix.py',PERC_DIR/'design.py',FLEET_DIR/'locked.json',FLEET_DIR/'posterior.json',FLEET_DIR/'calibration.json',
+                    FLEET_DIR/'fleet_core/libassign.so',PERC_DIR/'frozen_config.json',PERC_DIR/'scene_index.json'])
     env={k:os.environ[k] for k in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','NUMEXPR_NUM_THREADS','CUDA_VISIBLE_DEVICES','PYTHONHASHSEED')}
     assert all(v=='1' for k,v in env.items() if k.endswith('THREADS'))
     return dict(sources={str(f.relative_to(BASE)):sha(f) for f in sorted(sources)},system=platform.platform(),python=sys.version,
@@ -111,7 +111,8 @@ def manifest():
 
 if __name__=='__main__':
     config=manifest()
-    path=ROOT/'design.json'
+    (ROOT/'rows').mkdir(exist_ok=True)
+    path=ROOT/'runtime_design.json'
     if path.exists():
         assert json.loads(path.read_text())==json.loads(json.dumps(config))
     else:write(path,config)

@@ -57,7 +57,7 @@ def audit(raw):
     return checked
 
 def main():
-    design=json.loads((ROOT/'design.json').read_bytes())
+    design=json.loads((ROOT/'runtime_design.json').read_bytes())
     current=json.loads(json.dumps(manifest()))
     for f in ("fleet_async/inference.py","compound_stress/aggregate.py"):
         del current["sources"][f]

@@ -1,7 +1,7 @@
 """Unified FLEET_DIR CPU evaluation. One deterministic simulation per policy, weight and episode."""
 import os, sys, time, json, hashlib
 from pathlib import Path
-from functools import lru_cache
+from functools import partial
 from concurrent.futures import ProcessPoolExecutor
 import multiprocessing as mp
 import numpy as np
@@ -14,8 +14,9 @@ from clocked_dispatch import ClockedEngine
 from marl.env_wrapper import FULL, RULE, HET, TRAIN_SEEDS, EventEnv
 from marl.baselines import greedy
 from marl.mappo import snapshot, decide, setup_compute
-from run_layer2_eval import checkpoint
+from run_layer2_eval import checkpoint as load_checkpoint
 import torch
+checkpoint=partial(load_checkpoint, model_dir=hyb.CHECKPOINTS/'baseline_policies')
 LARGE=BSC+[('Scout-Bottleneck','Balanced','batch')]
 BLIND=BSC+[('Picker-Bottleneck','Balanced','batch')]
 SIZES=[(6,12),(9,18),(15,30),(24,48),(36,96)]
@@ -136,6 +137,8 @@ def jobs(groups):
     return [(g,(9000000 if g=='blind' else 8000000)+e) for g in groups for e in range(50)]
 def execute(fn,work,nworker):
     assert 1<=nworker<=48
+    for directory in ('shards','traces','updates','tmp'):
+        (ROOT/directory).mkdir(exist_ok=True)
     with ProcessPoolExecutor(nworker,mp_context=mp.get_context('fork'),initializer=init) as pool:
         results=list(pool.map(fn,work))
     print('all done',len(results))

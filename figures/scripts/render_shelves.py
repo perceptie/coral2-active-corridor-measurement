@@ -24,9 +24,13 @@ def hex_to_rgba(h: str, alpha: float = 1.0) -> tuple[float, float, float, float]
 def clear_scene() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
-    scene.render.engine = "BLENDER_EEVEE"
-    scene.render.resolution_x = 1280
-    scene.render.resolution_y = 1120
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = int(os.environ.get('CORAL_SAMPLES', 24))
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 5
+    scene.cycles.seed = 38
+    scene.render.resolution_x = 1440
+    scene.render.resolution_y = 1220
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
@@ -34,25 +38,19 @@ def clear_scene() -> None:
 
     world = bpy.data.worlds.new("StudioWorld")
     scene.world = world
-    world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
         bg.inputs[0].default_value = hex_to_rgba("#F8FAFC", 1.0)
-        bg.inputs[1].default_value = 0.42
+        bg.inputs[1].default_value = 0.38
 
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
-    scene.view_settings.exposure = -0.15
+    scene.view_settings.exposure = -0.19
 
-    if hasattr(scene.eevee, "taa_render_samples"):
-        scene.eevee.taa_render_samples = 64
-    if hasattr(scene.eevee, "use_gtao"):
-        scene.eevee.use_gtao = True
 
 
 def make_mat(name: str, hex_color: str, *, roughness: float = 0.55, metallic: float = 0.0, alpha: float = 1.0, emission: float = 0.0):
     mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     rgba = hex_to_rgba(hex_color, 1.0)
     bsdf.inputs["Base Color"].default_value = rgba
@@ -74,16 +72,16 @@ def make_mat(name: str, hex_color: str, *, roughness: float = 0.55, metallic: fl
 def add_studio_lights() -> None:
     # Balanced directional studio lighting so shelf floor/walls show crisp tonal planes & soft grounded shadows
     key_data = bpy.data.lights.new("KeyLight", type="AREA")
-    key_data.energy = 15.0
-    key_data.size = 0.85
+    key_data.energy = 14.8
+    key_data.size = 0.68
     key_data.color = (1.0, 0.99, 0.96)
     key = bpy.data.objects.new("KeyLight", key_data)
     bpy.context.collection.objects.link(key)
-    key.location = (-0.75, -0.70, 1.25)
+    key.location = (-0.68, -0.60, 1.28)
     key.rotation_euler = (Vector((0.18, 0.0, 0.08)) - key.location).to_track_quat("-Z", "Y").to_euler()
 
     fill_data = bpy.data.lights.new("FillLight", type="AREA")
-    fill_data.energy = 7.5
+    fill_data.energy = 4.5
     fill_data.size = 1.1
     fill_data.color = (0.92, 0.96, 1.0)
     fill = bpy.data.objects.new("FillLight", fill_data)
@@ -92,8 +90,8 @@ def add_studio_lights() -> None:
     fill.rotation_euler = (Vector((0.18, 0.0, 0.08)) - fill.location).to_track_quat("-Z", "Y").to_euler()
 
     rim_data = bpy.data.lights.new("RimLight", type="AREA")
-    rim_data.energy = 6.0
-    rim_data.size = 0.8
+    rim_data.energy = 6.2
+    rim_data.size = 0.46
     rim = bpy.data.objects.new("RimLight", rim_data)
     bpy.context.collection.objects.link(rim)
     rim.location = (0.60, 0.15, 1.15)
@@ -110,6 +108,10 @@ def add_camera(loc: tuple[float, float, float], target: tuple[float, float, floa
     bpy.context.collection.objects.link(cam)
     cam.location = Vector(loc)
     cam.rotation_euler = (Vector(target) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    n = (cam.location-Vector(target)).normalized()
+    right = (Vector((1,0,0)) - n*n.x).normalized()
+    cam.rotation_euler = Matrix((right,n.cross(right),n)).transposed().to_euler()
+    cam.data.ortho_scale = .518
     bpy.context.scene.camera = cam
 
 
@@ -123,20 +125,20 @@ def add_box(name: str, center, half_extents, yaw_rad: float, mat, bevel_m: float
     if bevel_m > 0:
         mod = obj.modifiers.new("Bevel", "BEVEL")
         mod.width = min(bevel_m, min(half_extents) * 0.22)
-        mod.segments = 2
+        mod.segments = 4
     obj.data.materials.append(mat)
     return obj
 
 
-def add_cylinder(name: str, center, radius: float, height: float, mat, vertices: int = 48):
+def add_cylinder(name: str, center, radius: float, height: float, mat, vertices: int = 112):
     bpy.ops.mesh.primitive_cylinder_add(vertices=vertices, radius=radius, depth=height, location=center)
     obj = bpy.context.active_object
     obj.name = name
     for poly in obj.data.polygons:
-        poly.use_smooth = True
+        poly.use_smooth = len(poly.vertices) == 4
     mod = obj.modifiers.new("Bevel", "BEVEL")
     mod.width = min(0.0022, radius * 0.12)
-    mod.segments = 2
+    mod.segments = 4
     obj.data.materials.append(mat)
     return obj
 
@@ -172,194 +174,95 @@ def add_3d_arrow(name: str, p0, p1, shaft_r: float, head_r: float, head_len: flo
     cone.data.materials.append(mat)
 
 
-def add_cutaway_shelf(mats: dict) -> None:
-    walls = T["shelf"]["wall_aabbs_m"]
-    # 0=back wall, 2=far left wall (y=+0.18), 3=floor
-    for idx in (0, 2, 3):
-        lo, hi = walls[idx]
-        center = [(lo[i] + hi[i]) * 0.5 for i in range(3)]
-        half = [(hi[i] - lo[i]) * 0.5 for i in range(3)]
-        m = mats["shelf_floor"] if idx == 3 else (mats["shelf_back"] if idx == 0 else mats["shelf_side"])
-        add_box(f"ShelfWall_{idx}", center, half, 0.0, m, bevel_m=0.001)
 
-    # Crisp 60 mm metrological floor grid
-    z_g = 0.0006
+def palette():
+    return {k:make_mat(k, col, roughness=rough, metallic=metal) for k,col,rough,metal in [
+        ("shelf","#D6DFE8",.70,.08),("floor","#E4E8EC",.72,.02),("edge","#97A8B8",.56,.15),
+        ("mug","#1264B0",.29,.09), ("neutral","#8E9CAC",.54,.04),("amber","#F7B948",.39,.04),
+        ("coral","#E26532",.43,.04),("path","#007E76",.42,.04),("cold","#234765",.32,.22),
+        ("void","#993332",.43,.05),("motion","#2F435A",.4,.06)]}
+
+
+def envelope(m):
+    # Floor and the lower strips of the far walls. The ceiling and near walls are cut away.
+    for i in [0,1,2,3]:
+        lo,hi = map(Vector,T["shelf"]["wall_aabbs_m"][i])
+        if i != 3:
+            hi.z = .034 if i in [0,1] else .004
+        add_box("frame_%d"%i, (lo+hi)*.5,(hi-lo)*.5,0,m["shelf" if i!=3 else "floor"],.001)
     for k in range(7):
-        xg = k * 0.06
-        add_segment_rod(f"GridX_{k}", (xg, -0.18, z_g), (xg, 0.18, z_g), 0.0008, mats["grid"])
-    for k in range(-3, 4):
-        yg = k * 0.06
-        add_segment_rod(f"GridY_{k}", (0.0, yg, z_g), (0.36, yg, z_g), 0.0008, mats["grid"])
-
-    # Clean wireframe outline of cutaway shelf envelope
-    corners = [
-        (0.0, -0.18, 0.0), (0.36, -0.18, 0.0), (0.36, 0.18, 0.0), (0.0, 0.18, 0.0),
-        (0.0, -0.18, 0.27), (0.36, -0.18, 0.27), (0.36, 0.18, 0.27), (0.0, 0.18, 0.27),
-    ]
-    wire_edges = [(0, 4), (1, 5), (4, 5), (5, 6), (6, 7), (7, 4), (0, 1), (0, 3)]
-    for i, (a, b) in enumerate(wire_edges):
-        add_segment_rod(f"BayWire_{i}", corners[a], corners[b], 0.0012, mats["wire"])
+        y = -.18 + .06*k
+        add_box("ruler",(.008,y,.00004),(.008,.00085,.00004),0,m["edge"],0)
+        add_box("ruler",(.06*k,.173,.00004),(.0010,.007,.00004),0,m["edge"],0)
 
 
-def add_ghost_wireframe(name: str, cl: dict, mats: dict) -> None:
-    """Clean CAD dashed-style wireframe outline for pre-push object footprint (zero alpha-sorting artifacts)."""
-    x, y, yaw = cl["x"], cl["y"], cl["yaw"]
-    z0, z1 = cl["bottom"] + 0.001, cl["bottom"] + cl["h"]
-    c, s = math.cos(yaw), math.sin(yaw)
-    if cl["kind"] == "cylinder":
-        r = cl["hx"]
-        n = 24
-        for z in (z0, z1):
-            for k in range(0, n, 2):
-                a0 = 2 * math.pi * k / n
-                a1 = 2 * math.pi * (k + 1) / n
-                p0 = (x + r * math.cos(a0), y + r * math.sin(a0), z)
-                p1 = (x + r * math.cos(a1), y + r * math.sin(a1), z)
-                add_segment_rod(f"{name}_c_{z:.3f}_{k}", p0, p1, 0.0012, mats["ghost_wire"])
+def solid(name,b,mat):
+    z = b['bottom']+b['h']/2
+    q = b['x'],b['y'],z
+    if b['kind']=='cylinder':
+        add_cylinder(name,q,b['hx'],b['h'],mat)
     else:
-        hx, hy = cl["hx"], cl["hy"]
-        local_c = [(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)]
-        w_bot = [(x + c * lx - s * ly, y + s * lx + c * ly, z0) for lx, ly in local_c]
-        w_top = [(x + c * lx - s * ly, y + s * lx + c * ly, z1) for lx, ly in local_c]
-        for i in range(4):
-            add_segment_rod(f"{name}_b_{i}", w_bot[i], w_bot[(i + 1) % 4], 0.0013, mats["ghost_wire"])
-            add_segment_rod(f"{name}_t_{i}", w_top[i], w_top[(i + 1) % 4], 0.0011, mats["ghost_wire"])
-            add_segment_rod(f"{name}_v_{i}", w_bot[i], w_top[i], 0.0010, mats["ghost_wire"])
+        add_box(name,q,(b['hx'],b['hy'],b['h']/2),b['yaw'],mat)
 
 
-def add_scene_bodies(scene_dict: dict, mats: dict, highlight_clutter: dict[int, str] | None = None, ghost_clutter: dict[int, dict] | None = None) -> None:
-    highlight_clutter = highlight_clutter or {}
-    ghost_clutter = ghost_clutter or {}
-
-    tg = scene_dict["target"]
-    tc = (tg["x"], tg["y"], tg["bottom"] + tg["h"] * 0.5)
-    if tg["kind"] == "cylinder":
-        add_cylinder("Target", tc, tg["hx"], tg["h"], mats["target"])
-        add_cylinder("TargetCap", (tg["x"], tg["y"], tg["bottom"] + tg["h"] + 0.0012), tg["hx"] * 0.70, 0.0022, mats["target_cap"])
-    else:
-        add_box("Target", tc, (tg["hx"], tg["hy"], tg["h"] * 0.5), tg["yaw"], mats["target"])
-
-    for idx, cl in enumerate(scene_dict["clutter"]):
-        mat_key = highlight_clutter.get(idx, "clutter_cool")
-        cc = (cl["x"], cl["y"], cl["bottom"] + cl["h"] * 0.5)
-        if cl["kind"] == "cylinder":
-            add_cylinder(f"Clutter_{idx}", cc, cl["hx"], cl["h"], mats[mat_key])
-        else:
-            add_box(f"Clutter_{idx}", cc, (cl["hx"], cl["hy"], cl["h"] * 0.5), cl["yaw"], mats[mat_key])
-
-    for idx, cl in ghost_clutter.items():
-        add_ghost_wireframe(f"Ghost_{idx}", cl, mats)
+def dashed(name,p,q,mat,rad=.00165,period=.017):
+    n=max(1,round((q-p).length/period))
+    for i in range(n):
+        add_segment_rod(name,p.lerp(q,i/n),p.lerp(q,(i+.58)/n),rad,mat)
 
 
-def add_corridor_sweep(sweep_dict: dict, mats: dict, *, blocked: bool = False, show_gripper: bool = True, gripper_t: float = 0.62) -> None:
-    wp = sweep_dict["waypoints_m"]
-    p_start = Vector(wp["start"])
-    p_cap = Vector(wp["capture"])
-    x_ax = Vector(sweep_dict["x_axis_world"]).normalized()
-    y_ax = Vector(sweep_dict["y_axis_world"]).normalized()
-    z_ax = Vector(sweep_dict["z_axis_world"]).normalized()
-    opening = float(sweep_dict["opening_m"])
-    half_w = opening * 0.5 + 0.0075
-    half_h = 0.013
-
-    # Clip corridor entry neatly just in front of shelf opening (x = -0.055)
-    if p_start.x < -0.055 and abs(x_ax.x) > 1e-4:
-        t_clip = (-0.055 - p_start.x) / x_ax.x
-        p_vis_start = p_start + x_ax * max(0.0, t_clip)
-    else:
-        p_vis_start = p_start
-
-    vis_len = (p_cap - p_vis_start).length
-    mid = (p_vis_start + p_cap) * 0.5
-    yaw = math.atan2(x_ax.y, x_ax.x)
-
-    vol_mat = mats["corr_blocked_fill"] if blocked else mats["corr_free_fill"]
-    edge_mat = mats["corr_blocked_edge"] if blocked else mats["corr_free_edge"]
-    add_box("CorridorVolume", mid, (vis_len * 0.5, half_w, half_h), yaw, vol_mat, bevel_m=0.0)
-
-    # Crisp corridor rails (solid = free, dashed = rejected/blocked)
-    for sy in (-half_w, half_w):
-        for sz in (-half_h, half_h):
-            off = y_ax * sy + z_ax * sz
-            q0 = p_vis_start + off
-            q1 = p_cap + off
-            if blocked:
-                n_seg = 9
-                for k in range(n_seg):
-                    if k % 2 == 0:
-                        a = q0.lerp(q1, k / n_seg)
-                        b = q0.lerp(q1, min(1.0, (k + 0.62) / n_seg))
-                        add_segment_rod(f"RailB_{sy}_{sz}_{k}", a, b, 0.0019, edge_mat)
+def hand(m,s,show):
+    x,y,z = [Vector(s[k+'_axis_world']) for k in "xyz"]
+    R=Matrix((x,y,z)).transposed()
+    a,c=[Vector(s["waypoints_m"][k]) for k in ("start","capture")]
+    u=a.lerp(c,(-.017-a.x)/(c.x-a.x))
+    for part in s["open_parts"]:
+        p=c+R@Vector(part['local_center_m'])
+        dx,dy,dz=part['half_extents_m']
+        name=part['name']
+        finger='finger' in name
+        if finger:
+            v=p+x*dx
+            start=u+(v-c)
+            if show:
+                add_segment_rod("track",start,v,.00195,m["path"])
             else:
-                add_segment_rod(f"RailF_{sy}_{sz}", q0, q1, 0.0020, edge_mat)
-
-    if show_gripper:
-        g_pos = p_vis_start.lerp(p_cap, gripper_t)
-        g_mat = mats["gripper_blocked"] if blocked else mats["gripper"]
-        parts = sweep_dict.get("open_parts", [])
-        rot_m = Matrix((
-            (x_ax.x, y_ax.x, z_ax.x, 0.0),
-            (x_ax.y, y_ax.y, z_ax.y, 0.0),
-            (x_ax.z, y_ax.z, z_ax.z, 0.0),
-            (0.0, 0.0, 0.0, 1.0),
-        ))
-        for part in parts:
-            lc = Vector(part["local_center_m"])
-            he = part["half_extents_m"]
-            wc = g_pos + (rot_m @ lc)
-            add_box(f"Grip_{part['name']}", wc, he, yaw, g_mat, bevel_m=0.0012)
+                dashed("test",start,v,m["void"])
+        if show:
+            add_box(name,p,(dx,dy,dz),math.atan2(x.y,x.x),m['path' if finger else 'cold'],.0018)
+        else:
+            corners=[p+x*dx*i+y*dy*j+z*dz for i,j in [(1,1),(1,-1),(-1,-1),(-1,1)]]
+            for q,r in zip(corners,corners[1:]+corners[:1]):
+                dashed(name,q,r,m["void"],.0015,.011)
 
 
-def make_palette_mats() -> dict:
-    return {
-        "shelf_floor": make_mat("ShelfFloor", "#F1F2F0", roughness=0.72),
-        "shelf_back": make_mat("ShelfBack", "#E4E9F0", roughness=0.76),
-        "shelf_side": make_mat("ShelfSide", "#ECEFF4", roughness=0.76),
-        "grid": make_mat("Grid", "#94A3B8", roughness=0.8),
-        "wire": make_mat("Wire", "#475569", roughness=0.5),
-        "target": make_mat("Target", "#143960", roughness=0.36, metallic=0.14),
-        "target_cap": make_mat("TargetCap", "#5294C1", roughness=0.28, emission=0.15),
-        "clutter_cool": make_mat("ClutterCool", "#7B8799", roughness=0.55),
-        "clutter_sand": make_mat("ClutterSand", "#E5AC57", roughness=0.48),
-        "clutter_warn": make_mat("ClutterWarn", "#C55326", roughness=0.45),
-        "ghost_wire": make_mat("GhostWire", "#9A4A18", roughness=0.55),
-        "corr_free_fill": make_mat("CorrFreeFill", "#00756F", roughness=0.35, alpha=0.26),
-        "corr_free_edge": make_mat("CorrFreeEdge", "#005955", roughness=0.35),
-        "corr_blocked_fill": make_mat("CorrBlockedFill", "#C55326", roughness=0.35, alpha=0.26),
-        "corr_blocked_edge": make_mat("CorrBlockedEdge", "#B5450E", roughness=0.35),
-        "gripper": make_mat("Gripper", "#334155", roughness=0.38, metallic=0.32),
-        "gripper_blocked": make_mat("GripperBlocked", "#9A3412", roughness=0.48, alpha=0.58),
-        "push_arrow": make_mat("PushArrow", "#C55326", roughness=0.32, emission=0.12),
-        "cam_body": make_mat("CamBody", "#6D4C9E", roughness=0.42),
-        "cam_wire": make_mat("CamWire", "#7B5EA7", roughness=0.45),
-    }
-
-
-
-def plate(name,kind,index,block=False,pick=False,motion=None):
+def plate(name,kind,index,draw=None,motion=None):
     clear_scene()
-    mats=make_palette_mats()
+    m=palette()
     add_studio_lights()
-    add_camera((-.53,-.38,.81) if kind=="B-2" else (-.65,.38,.63),(.137,0,.06))
-    add_cutaway_shelf(mats)
+    chain=kind=="B-2"
+    add_camera((-.30,.49,1.50) if chain else (-.11,.49,1.40),(.170,.004,.047))
+    envelope(m)
     step=T["trajectories"][kind]["steps"][index]
     scene=step["scene_before"]
-    colors={0:"clutter_sand",1:"clutter_warn"} if kind=="B-2" else {1:"clutter_warn" if block else "clutter_cool"}
-    add_scene_bodies(scene,mats,highlight_clutter=colors)
-    if block or pick:
-        add_corridor_sweep(step["illustrative_blocked_sweep" if block else "commanded_grasp_sweep"],mats,
-                           blocked=block,show_gripper=True,gripper_t=.40 if block else .60)
+    solid("mug",scene["target"],m["mug"])
+    for i,b in enumerate(scene["clutter"]):
+        color=("amber" if i==0 else "coral") if chain else ("coral" if i==1 else "neutral")
+        solid("clutter_%d"%i,b,m[color])
+    if draw:
+        hand(m,step[draw+"_sweep"],draw=="commanded_grasp")
     if motion is not None:
         a=scene["clutter"][motion]
         b=step["scene_after"]["clutter"][motion]
-        z=a["h"]+.025
-        add_3d_arrow("Displacement",(a["x"],a["y"],z),(b["x"],b["y"],z),.004,.010,.019,mats["wire"])
-    bpy.context.scene.render.filepath=str(OUT_DIR/(name+".png"))
+        z=a["h"]+.009
+        add_3d_arrow("displacement",(a["x"],a["y"],z),(b["x"],b["y"],z),.0045,.012,.021,m["motion"])
+    settings=bpy.context.scene.render
+    settings.filepath=str(OUT_DIR/(name+".png"))
     bpy.ops.render.render(write_still=True)
 
-plate("visible","V",3,pick=True)
-plate("obstructed","B-1",4,block=True)
-plate("first","B-2",1,block=True,motion=1)
-plate("second","B-2",3,motion=0)
-plate("measure","B-2",5)
-plate("grasp","B-2",7,pick=True)
+
+for spec in [("direct","V",3,"commanded_grasp"),("blocked","B-1",4,"illustrative_blocked"),
+             ("after","B-1",9,"commanded_grasp"),("move1","B-2",1,None,1),
+             ("move2","B-2",3,None,0),("updated","B-2",5),("take","B-2",7,"commanded_grasp")]:
+    if os.getenv("CORAL_PLATE",spec[0])==spec[0]:
+        plate(*spec)

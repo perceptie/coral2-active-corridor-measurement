@@ -1,8 +1,8 @@
 {
   "scope": "symbolic derivations and finite models of the stated assumptions",
   "python": "3.12.14",
-  "numpy": "2.5.5",
-  "sympy": "1.14.0",
+  "numpy": "1.26.4",
+  "sympy": "1.13.1",
   "platform": "Darwin arm64",
   "seed": 20261202,
   "results": {
@@ -98,7 +98,7 @@
   },
   "sha256": {
     "verify_theory.py": "67c21040d23f210b444160b021b4f83c9db149af858768d6569361f29a99cb26",
-    "formal_proofs.md": "5979ddd3f451998a9e2ec49c144c6e3f9f583b6bb624120a5c1c8cc3b77456f9"
+    "formal_proofs.md": "ced024884ca775b5ad7ed5e85bba428a1ede36394b3279f45d36f19fe2a63b41"
   },
   "status": "PASS",
   "suites_passed": 5,

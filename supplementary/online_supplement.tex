@@ -1,91 +1,256 @@
 \documentclass[10pt,a4paper]{article}
-\usepackage[margin=22mm]{geometry}
-\usepackage{newtxtext,newtxmath,booktabs,microtype,amsmath}
-\usepackage[hidelinks,pdftitle={Supplementary measurements and reproducibility}]{hyperref}
+\usepackage[margin=21mm]{geometry}
+\usepackage{amsmath,newtxtext,newtxmath,booktabs,microtype}
+\usepackage[hidelinks,pdftitle={Measurement model, additional results and reproducibility}]{hyperref}
 \makeatletter\let\rowsinput\@@input\makeatother
 \renewcommand\thetable{S\arabic{table}}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{5pt}
+\setlength{\parskip}{4.3pt}
 \newcommand{\head}[1]{{\large\bfseries #1}\par}
 \newcommand{\tab}[4]{\par\medskip\refstepcounter{table}{\bfseries Table \thetable. #1}\par
 {\small\setlength{\tabcolsep}{3pt}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}#2@{}}
 \toprule #3\\\midrule\rowsinput{#4.tex}\bottomrule
 \end{tabular*}}\par}
+\newcommand{\unit}[1]{\par\medskip{\large\bfseries #1}\par\smallskip}
+\newcommand{\pagehead}[1]{\clearpage{\Large\bfseries #1\par}\medskip}
 \begin{document}
-{\LARGE\bfseries Supplementary measurements and reproducibility\par}
-{\large\itshape When is a grasp corridor blocked? Active measurement and revalidation for multi-robot shelf retrieval\par}
-\section*{1. What changes across the sensor sweeps?}
-The single-bay study contains matched triplets sharing a scene seed. D denotes frontal access, V access requiring a view, and B an initial blockage. In Tables S1--S3 each entry gives three counts in order. The first counts actual retrievals across the triplet classes, the second counts declarations of complete blockage before clearing in V, and the third counts detections of complete blockage in B. A retrieved V object can also contribute a false closure. An abort contributes no retrieval.
+{\LARGE\bfseries Measurement model and additional results\par}
+{\large\itshape From target localisation to grasp feasibility in multi-robot shelf retrieval\par}
+\unit{S1. From a position measurement to a path decision}
+The first centre estimate, the decision to rule out a path and the motion of the hand occur at different times. We specify the reference calculation first, then the information available before an action. Section S2 gives the paired observations at each stage, S3 specifies dispatch and S4 gives the joint experiment and replay procedures.
 
-The original controller is v1. Filter adds a depth-consistent local mask vote. Robust uses consensus registration throughout. Full changes the estimator, its activation rule, the blockage test and the clearing policy. The likelihood-ratio comparison within Full in the main text keeps the other components fixed.
-\tab{Evaluation set. The three denominators are 300, 100 and 100.}{lrrrr}
+\head{S1.1. Geometry of the hand and target}
+Lengths in this subsection are in millimetres. The library uses yaw angles $0,\pm4,\pm9,\pm15,\pm21,\pm27,\pm55$ degrees. The combinations of insertion slope in degrees, contact height and opening are $(0,44,85)$, $(0,71,82)$, $(12,57,85)$ and $(25,68,82)$. At $\pm55^\circ$ only the first two apply. Thus $11\cdot4+2\cdot2=48$. The height $h$ of an initial mug lies between 98 and 123. All contact heights $z_g$ satisfy $9<z_g<h-9$. Each finger is 70 long, 15 wide and 18 high. Its local axial interval is $[-64,6]$. The palm and wrist occupy $[-114,-64]$ and $[-152,-114]$, with respective half-widths 45 and 22 and half-heights 22.5 and 17.
+
+In the local approach frame the allowed centre coordinates form the open rectangle
+\[
+ (r-64,6)\ \times\ \bigl(-(w_g/2-r),w_g/2-r\bigr).
+\]
+The distance from the origin to its nearest edge is 6. For example, $\theta^\star-\hat\theta=(6,0)$ fails the zero-yaw entry and $(-6,0)$ passes it. Its most distant corner has norm $\sqrt{(64-r)^2+(w_g/2-r)^2}$. Taking $r=28$ and $w_g=85$ gives the stated outer bound $H$, evaluated before rounding. These are limits on the hand's capture test for the initial mug. The rectangle contains no information about shelf occupancy.
+
+Let $t$ denote signed travel along the horizontal heading $u_g$, with zero at the grasp. For slope $\lambda_g$ the hand remains level while its origin follows
+\[
+ \left(\hat\theta+t u_g,\ z_g-t\tan\lambda_g\right),\qquad
+ -(\hat x+120)/\cos\phi_g\le t\le0.
+\]
+For a part with vertical half-height $h_p$ and a body spanning $[z_-,z_+]$, restrict travel to $z_--h_p<z_g-t\tan\lambda_g<z_++h_p$. With endpoints $t_1,t_2$, the swept horizontal rectangle of that part extends over $[A+t_1,B+t_2]$ if its local axial interval is $[A,B]$. The evaluator tests the rectangle against a circular section by closest distance and against an oriented box by separating axes. It uses a numerical contact tolerance of $10^{-9}$\,m.
+
+During closure the lateral finger centres move from $\pm(w_g/2+7.5)$ to $b_g\pm(r+7.5)$, allowing asymmetric contact. The hand then rises 12 and withdraws. During withdrawal the mug retains its horizontal displacement from the hand origin. The centre sweeps a segment over the interval of vertical overlap with each obstacle. The evaluator accounts for the mug radius in the footprint test. Palm, wrist, fingers and carried body are all included.
+
+\head{S1.2. Image formation and ordinary fitting}
+For pixel row $i$ and column $j$ counted from zero, the direction is $f+(j+0.5-32)r_c/f_p+(23.5-i)u_c/f_p$, where $f,r_c,u_c$ are camera forward, right and up vectors and $f_p=32/\tan(28.5^\circ)$. Zero depth in an archived frame denotes a missing return. The paired single-bay sensor uses the scene, camera and clearing count to key the draws.
+
+A transient patch affects object labels near a boundary. Two or three patches use a fixed square or independently drawn sides for the variable rectangle. Under persistent corruption, the simulator back-projects returns and relabels a target flank more than 6\,mm to the selected side between heights 18 and 115\,mm. It relabels foreground clutter within 32\,mm laterally between heights 27 and 90\,mm as target. These regions follow the reference target. Only their effect on the observations is available to the controller.
+
+For the dominant component on the 14\,mm lattice, let $d_j$ be the horizontal distance of a point to the coordinate median and $m$ the median distance. Keep $d_j\le m+\max(12,4.5\,\mathrm{median}_j|d_j-m|)$ in mm. The ordinary fit keeps up to 96 points per view. It accepts radii from 26 to 39\,mm and otherwise keeps the current radius, initially 32\,mm. Flank votes refine the centre on a 1.875\,mm grid.
+
+For the online insertion sweep, split each horizontal grid index into a 15\,mm cell and one of eight subcell phases. The phase fixes the relative position of voxel centres in a template with horizontal cell offsets $-27,\ldots,1$ and $-24,\ldots,24$, and all 18 vertical levels. Translate the sweep samples by the cell indices and clip to the bay. The positive-$x$ limit matters for oblique fingers. At $(206.25,3.75)$\,mm in V bay 1900003 under half depth noise, the centre of voxel $(15,15,2)$ is inside a finger of path 2 at contact but lies two columns forward and is absent from the template. The continuous collision test uses the whole hand.
+
+\pagehead{S1.3. Repeated evidence and the use of additional views}
+
+\head{From a cleaned image to a likelihood ratio}
+The alarm monitors changes of object labels under filtering, disagreements between overlapping cells with a strict class majority, and jumps in the ordinary fit. After activation the estimator samples up to 150 target points per view and considers up to four large components on a 12\,mm lattice. A mug proposal uses the nominal radius. Each flank point with absolute radial residual below 6\,mm supplies one vote across the pooled views. The displacement test compares the unrounded solution with the previous grid point. A proposal's score multiplies the vote count by $0.5+0.5\min(1,h_{\rm span}/55)$ for vertical span $h_{\rm span}$ in mm. This residual test concerns individual surface returns. The controller has no observation of its centre error.
+
+For Full, a ray can mark a traversed cell free if the cell exit precedes its return by more than $0.25+1.5+4D^2$\,mm, with measured depth $D$ in metres. For v1 and Filter the margin is $0.25+s_d(1.5+4D^2)$\,mm. At $D=0.5$ and $s_d=3$ these margins are 2.75 and 7.75\,mm. Object endpoints override free traversal within a frame. Log odds start at zero, receive at most one occupancy increment per cell per frame and are clipped to $[-12,8]$. Occupancy is $p_u=(1+\exp(-L_u))^{-1}$ for log odds $L_u$. Intermediate cells remain unknown. Occupied cells with more target than clutter votes form $\mathcal T$. Ties here favour clutter. The initial neighbourhood filter instead keeps the pixel label on a tie.
+
+Return counts for corroboration are separate from log odds. In the lower bay of Fig.~1, cameras $0,12,5,4,10$ contribute $0,0,2,4,4$ filtered clutter returns to cell $(8,10,4)$ with centre $(127.5,-22.5,67.5)$\,mm. The third observation nominates that cell. Earlier support elsewhere already qualifies paths 43 and 45 for a trial at observation three, where both miss. The two later hits give
+\[
+ \log E_4=\log(0.10/0.96)+\log(0.90/0.04)=0.85175,\qquad
+ \log E_5=\log E_4+\log(0.90/0.04)=3.96527 .
+\]
+There is one trial for the union of nominated cells of a path in one camera. Repeated returns cannot multiply the score several times within an image. A free classification removes cell support while preserving the accumulated path score. At observation four, path 3 has already crossed. A first eligible hit could cross since $0.90/0.04=22.5$. In Fig.~2 the coverage tie at 14.993 is broken by volume gains 272.19 and 403.22 for cameras 6 and 10.
+
+\head{Conditions for the false-closure bound}
+Condition on a retaining lock history, with the feasible witness fixed before the next scored image. When a trial is skipped, the multiplier is one. Otherwise its endpoints at evidence zero and one are $(1-\beta_t)/(1-p_0)$ and $\beta_t/p_0$. The linear interpolation is nonnegative. For a first crossing time $\tau$, the expected product stopped at $\min(t,\tau)$ is at most one. Thus $\Pr(\tau\le t)\le\alpha$, and taking $t$ to infinity gives the same bound. If losing and retaining locks have probabilities $\delta$ and $\rho$, the two contributions are bounded by $\delta$ and $\rho\alpha$. For a certain lock the two branchwise probability constraints alone allow equality. Repeated locks would need an explicit allocation of risk. The ordinary branch and updates selected by the triggering image itself do not supply predictable eligibility.
+
+\head{Independent errors and persistent ambiguity}
+For $n$ homogeneous depth-compatible pixels with independent flips of probability $\eta<1/2$, count ties as errors. If $Z$ counts flips, then for any $z>1$,
+\[
+ \Pr(Z\ge n/2)\le z^{-n/2}(1-\eta+\eta z)^n.
+\]
+Taking $z=(1-\eta)/\eta$ gives $[2\sqrt{\eta(1-\eta)}]^n$, with the zero case by continuity. For a fixed number $m$ of independent proposals each missing a common coordinate box with probability at most $q_0<1/2$, the same argument gives $[2\sqrt{q_0(1-q_0)}]^m$. A strict majority inside keeps the coordinate median inside. Retention follows if every centre obtained from this box after clipping and rounding admits at least one feasible entry. The entry can vary with the centre.
+
+For independent binary errors $q_i$ on the same observed patch, unanimity has probability $\prod_i q_i+\prod_i(1-q_i)$. With persistent errors even unanimity may be misleading. If a permitted contact patch and a distinct obstruction have identical observation kernels under every allowed history and view, a common policy induces the same next-action law. Induction gives identical transcript distributions and equal-prior binary error $1/2$. The simulated swap illustrates a failure mode without asserting such exact equality.
+
+\pagehead{S2. First positions and the motions they permit}
+
+\head{S2.1. Evaluation on the same initial geometries}
+For selection, a noise-free observer fixes its first unrounded centre for wall checks, obstruction witnesses and physical evaluation. It uses the nearest 1.875\,mm grid point for the voxel template and records free space and returns directly. Only a clutter return strictly inside the insertion sweep proves blockage. A sampled clutter cell alone leaves the path unresolved. Certification requires no blockage or unresolved cell, with no threshold on the survival product.
+
+In D the frontal view must certify a feasible path. Paired V and B share a frontal image, 10--45\% target visibility and no frontal certificate. V admits an oblique grasp but no zero-yaw grasp at the true centre. Camera 0 followed by $(5,9)$ or $(6,10)$ must certify a feasible path within two extra views. B requires one or two lateral pushes on the two foreground obstacles. In all 100 evaluation pairs (seeds 1900000--1900099), one extra view sufficed in V and one reference push in B.
+
+We verified each reconstructed V scene by its digest, recovered Full's first grid position from the error vector and tested capture and feasibility for all 48 entries. Every loss flag matched the episode index.
+
+\tab{Physical outcomes by condition, 100 first positions per row.}{lrrrrrrrr}
+{& \multicolumn{2}{c}{$e<6$} & \multicolumn{3}{c}{All first positions} & \multicolumn{2}{c}{All 48 pass capture} & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}\cmidrule(lr){7-8}
+Condition & Fits & Lost & Kept & Collision & No capture & Fits & Lost & $e\ge H$}{geometry}
+
+Lost counts fits with no feasible path. Collision means all entries allowing capture collide. Distances are in mm. Of 862 retained fits, 861 share a feasible entry with the true centre. In bay 1900084 at half depth noise, entries 2--5 give way to 6 and 8.
+
+\head{S2.2. A retrospective check of a radial decision rule}
+Within bay $j$, let $K_j$ and $L_j$ be the retained and lost sets. A strict reversal occurs if $\max_{i\in K_j}e_i>\min_{i\in L_j}e_i$. The mixed column counts bays with both sets nonempty. Cross pairs counts $\sum_j|K_j||L_j|$, and reversed counts pairs for which the retained error exceeds the lost error. These pairs reuse the same fits. They provide no additional independent sample.
+
+\tab{Within-bay order and minimum errors of a radial rule.}{lrrrrrrr}
+{Settings & Fits & Mixed & Reversals & Cross pairs & Reversed & Common & Local}{ordering}
+
+For the rule $\mathbf1\{e\le t\}$ start with every retained fit misclassified. Scan radii upwards, adding losses and subtracting retained fits at each tie. Common gives the in-sample minimum errors for one threshold. Local sums the separate bay minima. Distinct counts each signed offset once per bay.
+
+Reversing $\Delta$ below 6\,mm gives 805 cases with access at both points, 36 with access only at the estimate, 155 only at its reflection and two at neither. For distinct offsets the counts are 273, 13, 81 and two. The 94 discordant pairs span the same 44 bays. The test imposes no symmetry on the sensor error distribution.
+
+\pagehead{S2.3. Following individual targets to retrieval}
+\tab{First retention and later retrieval in V under depth noise.}{lrrrrrrrr}
+{Condition & \multicolumn{4}{c}{Full} & \multicolumn{4}{c}{Robust}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+& Kept & Recovered & Missed & Taken & Kept & Recovered & Missed & Taken}{retention}
+
+Taken $=$ Kept $+$ Recovered $-$ Missed.
+
+\head{S2.4. Sensor conditions and controller comparisons}
+Tables S4 and S5 give retrieved targets / V false closures / B detections. The denominators are 300/100/100 for evaluation and 150/50/50 for replication. Patch sizes are in pixels.
+
+\tab{Evaluation on 300 bays per setting.}{lrrrr}
 {Condition & v1 & Filter & Robust & Full}{scan}
-\tab{Fixed replication set. The denominators are 150, 50 and 50.}{lrrrr}
+\tab{Replication on 150 bays per setting, seeds 2900000--2900049.}{lrrrr}
 {Condition & v1 & Filter & Robust & Full}{blind}
 
-Each evaluation row uses seeds 1900000--1900099, each replication row 2900000--2900049. Replication here refers to a split used in the earlier benchmark. For transient labels the region size is in pixels. The variable patch has independently drawn width and height. The persistent rule depends on back-projected coordinates relative to the target. On the flank it flips target labels beyond a lateral offset of 6\,mm on the selected side, between heights 18 and 115\,mm. It flips clutter in front of the target within a lateral offset of 32\,mm between heights 27 and 90\,mm. Only the simulator uses the true centre to generate these observations.
+Filter adds local voting to v1. Robust always fits by consensus. On the previously examined replication seeds Full retrieves 140 targets against 130 for Robust at nominal noise. The block test gives $p=0.0107$ ($0.0063$ treating bays separately).
 
-The two matched records in Fig.~1 use fixed patches. The chain in Fig.~5 uses nominal sensing. We take the first qualifying seed in each split. Both bays in Fig.~1 yield the target, V without clearing and B after one closure-triggered push. The chain ends in retrieval after two contacts separated by a successful object check. The archive also includes the first chain (2600000), which ends in an abort. The first frame of the V and B-1 examples has the same depth and mask digest. Neither the selection rule nor the evaluator cutaway enters an online action.
-\newpage
-\section*{2. Which frames can update the sequential test?}
-The threshold is the reciprocal of $\alpha$. A lower value of $\alpha$ demands more evidence against a path. An update requires support in the corridor from a previous view. A positive score requires a previously supported cell to receive at least two obstacle returns on the new view. Repeated cameras do not add updates. The controller also requires a corroborated occupied cell before using a threshold crossing to block a path.
-\tab{Threshold sensitivity. The columns give $\alpha$ and the entries use the counts of Table S1.}{lrrrrrr}
-{Condition & 0.005 & 0.01 & 0.02 & 0.05 & 0.10 & 0.20}{operating}
+\tab{Discordant retrievals for Full against Robust by class, main comparison.}{lrrrrr}
+{Condition & D wins/losses & V wins/losses & B wins/losses & Difference (pp) & 95\% interval}{alternatives}
 
-For calibration, seeds 1800000--1800029 and 1850000--1850029 each give 30 triplets. The first block contributed to alarm selection. For a frozen first fit, we identify clear V sweeps by continuous feasibility and obstructed B sweeps by continuous collision, excluding capture failure alone. We present the remaining pre-clear views and then unused cameras in index order. All counts below refer to a sweep in a frame. The same bay can contribute many such observations.
+At triple noise $44-6+43-16=65$ net gains in 300 trials. Under persistent errors all 100 Full retrievals come from D. Full chooses the untried certified path with highest survival score and clears the list of attempts after a push.
 
-\tab{Obstacle hits over opportunities. A dash means no opportunity.}{lrrrrr}
+
+\pagehead{S2.5. Calibration, timing and clearing controls}
+
+The alarm selection block uses seeds 1800000--1800029. A second calibration block uses 1850000--1850029. Each block supplies 30 triplets. For each sensor and method $b$ in the diagnostic radius is the norm of the average signed error over all 180 calibration bays. For viewpoint dispersion let $J$ index the V and B evaluation bays with two or more one-camera proposals. With sample covariance $\widehat\Sigma_j$ of those proposals and target-labelled returns $\mathcal I_j$ through first registration,
+\[
+ s_v^2=|J|^{-1}\sum_{j\in J}{\rm tr}(\widehat\Sigma_j),\qquad
+ s_z^2=\frac1{300}\sum_{j=1}^{300}
+ \frac{\sum_{i\in\mathcal I_j}\|d_{i,xy}\|_2^2[s_d(1.5+4D_i^2)]^2}{|\mathcal I_j|}.
+\]
+Here $d_{i,xy}$ is the horizontal projection of the unit-axial ray. The axial noise scale uses measured $D_i$ in metres. The projected term measures dispersion of returns in mm. Averaging over returns first keeps a bay with many visible pixels from dominating the estimate. Archived field \texttt{U95\_mm} stores $R$. The name of this field does not imply 95\% coverage.
+
+\head{Sequential operating points}
+\tab{Retrieval, false closure and detection counts at threshold $1/\alpha$ for Full.}{lrrrrrr}
+{Condition / $\alpha$ & 0.005 & 0.01 & 0.02 & 0.05 & 0.10 & 0.20}{operating}
+
+The three denominators are 300, 100 and 100. At 5\% flips, raising the threshold from 20 to 200 reduces retrievals from 246 to 214. For the paired No LR comparison in Table 5, Full never declares earlier or alone. No discordant retrieval occurs among pairs with equal declaration times or with neither declaration. Under fixed patches the 18 later pairs yield two wins and two losses. The five net losses occur in the 12 pairs in which only No LR declares.
+
+\tab{Hits over path--frame opportunities during calibration. Dashes mean no opportunity.}{lrrrrr}
 {Condition & V monitored & V eligible & V online & B online & B strict}{cal}
 
-The first V column measures the score on every monitored frame. The second applies prior nomination and the stopping rule to that probe. The third uses live opportunities observed during calibration. B online includes updates permitted on the alarm frame after history replay. B strict counts only updates whose guard and lock were in place before the frame. Adding the two nominal and doubled-depth B differences gives 335 extra opportunities under the implementation. A concentration bound for predictable tests cannot be justified by counting inactive frames.
+We held the first Full fit fixed, used the remaining recorded views before clearing, then visited unused cameras in index order. The first V column monitors all frames on physically feasible paths. The probe activates monitoring at the fit and resets the path scores. The second column requires prior support and an uncrossed threshold. Its six opportunities are three paths per unused camera (10 and 11) in bay 1800018 at double depth noise. This bay raised no online alarm. The third column uses eligible online updates. In B we count paths obstructed in the continuous collision test, excluding capture failure alone. Online includes alarm-frame updates after replay. Strict requires the alarm and lock before the frame. Replay adds 168 opportunities at nominal noise and 167 at double noise.
 
-\head{Interpreting the archived error fields}
-The measurand is the horizontal centre of the specified object. The radial error compares the first registered centre with its simulated reference. The field \texttt{U95\_mm} records the diagnostic radius $R$ used in the article. The archived \texttt{u\_A\_mm} gives cross-view dispersion, and \texttt{u\_B\_mm} combines the grid allowance, depth projection scale and uncorrected mean shift in quadrature. These names are retained for data compatibility. Neither a physical calibration nor a nominal 95\% coverage claim follows from them.
+\tab{Nominal comparison without clearing. Counts refer to 300, 100 and 100 bays.}{lrrrr}
+{Policy & Retrieved & V false closures & B detections & Mean views}{noclear}
 
-\head{Unfiltered retrieval and pairing}
-The unfiltered seeds 2500000--2500149 contain 50 instances each of mugs, cartons and bottles. Seeds 2600000--2600059 form the constructed chains. Pair by scene seed and class within each study and sensor. For controller comparisons, subtract retrieval indicators within the pair and resample whole seed blocks. The unfiltered comparison preserves the three object counts. With the same method and sensing fixed, the two-step controller can revisit clearing after a failed attempt. Planning depth is not a cap on the number of actions.
-\newpage
-\section*{3. What is the denominator in the team experiments?}
-B uses baseline perception and unguarded dispatch. L adds Balanced leases, P updates perception and push selection, and U does both. Each row covers 50 runs. Done and In count retrieved and incoming targets. F counts false closures among V opportunities. Old counts obsolete starts among all physical services. Linked counts collisions or instabilities on obsolete services. All includes such events on every service.
+Collision is a local policy that can act on a survival score before certification.
 
-\newcommand{\armtable}[2]{\tab{#1}{llrrrrrrrr}
-{Condition & Arm & Done & In & F & V & Old & Starts & Linked & All}{#2}}
-\armtable{Single-ability batch, 90-second limit.}{exposure1}
-\armtable{Multi-ability batch, 90-second limit.}{exposure2}
-\armtable{Multi-ability dynamic replenishment, 120 seconds.}{exposure3}
+\head{Planning and executing the second stroke}
+The hand test expands its sweep by 0.1\,mm. For each of six nominal 80\,mm strokes the planner samples 13 clipped positions. A dependency requires the peak of the smaller horizontal axis overlap to exceed 2\,mm. An initial overlap ending in separation is exempt if the peak increases by at most 4\,mm from the start. The planner requires at least 21\,mm predicted travel and tests access from 19 entry points for the first stroke. Actual travel starts from 86\,mm less a friction allowance and depends on contact. A pending stroke requires at least $4+1.6+3=8.6$\,s. In Fig.~5 the queued centre $(173.695,-9.580)$ and the updated point $(173.903,-11.598)$ are positions in mm, rounded after computing the separation. The measured command point differs from the contact location of the pushing tool.
 
-Nominal links have no delay or loss. Batches stop at 90 seconds or when all bays terminate. Throughput uses 90 seconds unless all 18 targets are retrieved earlier. It then uses the last retrieval time, as in all four arms at nominal MA seed 8000017. Replenishment changes the number of targets. We average 50 retrieval fractions, giving each run equal weight. Mean dynamic throughput is Done divided by 100 team minutes. Scheduler computation does not advance simulated time.
+\pagehead{S3. Dispatch, capability and service duration}
 
-Depth and independent label errors use each bay's sensor stream. Sensor seed, view and clearing count determine patch locations. Without a specified path, a fleet grasp uses the first certified index or, if none, the highest survival score.
-\newpage
-\section*{4. Reproducing the analysis}
-\head{How to read a paired contrast}
-Let $Y_{ia}$ be the outcome for environment seed $i$ and arm $a$. For each of the nine conditions, five contrasts use the same 50 rows. They compare U with B, P with B, U with P and L with B, and measure the interaction
-\[
- d_i=(Y_{iU}-Y_{iP})-(Y_{iL}-Y_{iB}).
-\]
-The interaction asks how the lease difference changes with perception. For dynamic patches, throughput changes by $9.86-10.42=-0.56$ items/min under updated perception and $2.68-2.68=0$ under the original module. Their difference is $-0.56$. The net gain of $9.86-2.68=7.18$ items/min compares U directly with B.
+\head{S3.1. Requests and assignment scores}
+The probabilities of D, V and B are $(0.25,0.35,0.40)$ in balanced work, $(0.20,0.60,0.20)$ in V-heavy batches and $(0.15,0.25,0.60)$ in B-heavy batches. Each robot provides one service at a time. The principal comparisons use 18 bays. Table S10 lists the number of robots with exactly the named abilities.
 
-The 19 outcomes and five contrasts define 95 separate families, each spanning nine conditions. The signed-rank calculation rounds differences to 12 decimal places, drops zeros and uses average ranks for ties. It evaluates the two-sided permutation distribution of signs. This test assumes exchangeability of signs under the null. Intervals instead resample the mean paired difference. The bootstrap uses 20,000 draws with seed 97041 for the single-bay study and 10,000 with seeds 120226 and 20261203 for the fleet and combined studies. The main fleet and combined comparisons reuse seeds 8000000--8000049. Fleet replication uses 9000000--9000049.
-
-\refstepcounter{table}\textbf{Table \thetable. Team compositions in Figure 7a.} Each column counts robots with precisely the skills shown. A robot with two skills can perform either service, one at a time.
-\par\smallskip
+\refstepcounter{table}\textbf{Table \thetable. Team composition in Fig.~6a.}\par
 {\small\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
 \toprule Team & Scout & Clearer & Picker & Scout--picker & Clearer--picker\\\midrule
 SA & 3 & 3 & 3 & 0 & 0\\
 MA & 3 & 0 & 0 & 3 & 3\\
-Clearer limit & 4 & 1 & 4 & 0 & 0\\
-Scout limit & 1 & 4 & 4 & 0 & 0\\
-Picker limit & 4 & 4 & 1 & 0 & 0\\
-Skewed-MA & 6 & 0 & 0 & 1 & 2\\
+Clearer limited & 4 & 1 & 4 & 0 & 0\\
+Scout limited & 1 & 4 & 4 & 0 & 0\\
+Picker limited & 4 & 4 & 1 & 0 & 0\\
+Skewed MA & 6 & 0 & 0 & 1 & 2\\
 \bottomrule
-\end{tabular*}}\par\medskip
-\head{What the software checks}
-The release includes the single-bay episode index, recorded shelf trajectories, fleet arrays, combined episode records, controller code and frozen weights. The paired audit reconstructs differences from the records. Its 1,919 rows include all 855 combined tests and separate the number of discordant pairs from the estimated difference. The figure and table scripts read the released data. Four files supply signed errors and push reasons in all 1,400 V evaluations of Full with clearing, first-fit timing, joint registration and retrieval counts, and disagreements by class. The finite and symbolic examples in the theory directory check consequences of the mathematical statements. A separate audit checks the calibration and dispersion terms in Table 2, the opportunities in Table S4 and the pooled timings in Table 6. Its inputs include single-camera fits, trial counts and 421,851 individual scheduler call times.
+\end{tabular*}}\par
 
-\head{Replaying a trace and choosing actions again}
-The reference runs used Linux x86-64, Python 3.12.3, NumPy 1.26.4 and Torch 2.6.0 on CPUs. We reran the matrix after specifying precision and accumulation order for view gains, camera and contact projections and the dispatch posterior. When two views have equal primary gain, a rounding difference can determine whether the secondary gain decides the next camera. In the earlier implementation, the first chain (2600000) followed different paths on two machines. It now selects camera 12 after the frontal image and aborts on both.
+Index a view, a push and a grasp by $k=0,1,2$. With capability indicator $c_{ij}$ for skill $j$, let $d_j$ be the number of candidate requests for $j$ divided by $\max(1,\sum_i c_{ij})$. The travel time $t_{im}$ uses Manhattan distance and individual speed. At time $t$ with horizon $T$, the slack for serving $m$ in stage $k_m$ is $s_{im}=T-t-t_{im}-r_m$. The allowances $r_m$ in stage order are $4.6+4p_m$, 7 and 3 seconds, where $p_m$ estimates the probability of closure. With $k=k_m$ and retention indicator $b_{im}$, the score for a feasible primary assignment is
+\[
+ \begin{aligned}
+ v_{im}={}&1.2k\{1+0.5[1-\operatorname{clip}(s_{im}/T,0,1)]\}
+ -t_{im}-0.2\left(\sum_j c_{ij}d_j-d_k\right)\\
+ &-2\max(0,-s_{im})+1.5b_{im}.
+ \end{aligned}
+\]
+Here $\operatorname{clip}(x,0,1)=\min(1,\max(0,x))$. The radio implementation uses the deciding robot's own retention term and the most recent reports about its peers. Only its own assigned row is acted upon. Thus maximum cardinality concerns the current local matrix.
 
-On macOS arm64, 37,319 of 37,320 single-bay records matched the reference exactly after excluding three timing arrays. A wall contact in the remaining run (1900075, B, Filter, 15\% flips) changed the final disturbance measure by one binary64 spacing. All retrieval outcomes, 260 original online recordings and 1,800 combined records agreed. The four annotated traces add evaluator geometry, whose last digits may differ. On one SA batch seed (8000000), all 126 non-timing values across six fleet controllers matched. Scheduler timings depend on host load. These comparisons add no independent trials to the estimates.
+Spare robots may reserve a deterministic successor or anticipate a clear or a grasp during observation if its predicted probability is at least 0.75. The three-class predictor concerns immediate service. The probability $p_m$ in the time allowance concerns closure. The look-ahead is 4\,s. Travel must exceed 0.05\,s, allow service within the horizon and bring the robot at most 0.5\,s early.
+
+\head{S3.2. Scheduling time and throughput}
+
+\tab{Joint scaling of specialist teams and balanced batches. Times are in ms per call.}{lrrrrrr}
+{Robots $\times$ bays & \multicolumn{2}{c}{Items/min} & \multicolumn{2}{c}{Mean time} & \multicolumn{2}{c}{95th percentile}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+& PipeMatch & v1 & PipeMatch & v1 & PipeMatch & v1}{scale}
+
+The timing record pools 421,851 calls over the five sizes. At $36\times96$, the 57,824 PipeMatch calls cover 50 runs. The 131,129 calls of v1 cover 250 runs from five sets of weights. The mean counts per episode are therefore 1,156.48 and 524.52. PipeMatch timing excludes posterior updates. The v1 timer includes the actor snapshot and inference. Both exclude simulation and communication. Neither changes the simulated clock.
+
+At the largest size the crossed interval for the throughput difference is $[-1.205,0.579]$ items/min. In a separate diagnostic, 24 of 150 hybrid matching runs reached a 20,000-decision cap without a minimum dispatch time. All involved weight seed 202. The comparison with a 1\,ms minimum for both schedulers and the capped prefixes are separate from the scaling estimates.
+
+\pagehead{S3.3. View prices and the reach of an assignment change}
+
+\head{Pricing obstruction and progress}
+The same view may be informative about blockage and also help certify another path. Let $h_g=(1+|C_g\cap\mathcal U|)^{-1}$. With $d_u$ counting unresolved paths through cell $u$, use
+\[
+ \begin{aligned}
+ B(v)&=\sum_{u\in\Omega(v)} p_u d_u/|\mathcal A|,\\
+ C(v)&=\sum_{u\in\Omega(v)} (1-p_u)
+    \frac{\sum_{g\in\mathcal A:u\in C_g}h_g}{\sum_{g\in\mathcal A}h_g},\\
+ Q(v)&=\omega_B B(v)+\omega_C C(v)+0.2G(\{v\}).
+ \end{aligned}
+\]
+Both channels vanish when $\mathcal A$ is empty. The second gives partial credit on a path even when other cells remain unknown. In exact arithmetic with fixed gains and strictly positive prices, suppose a view maximises both channels and coverage. Then the maximisers of $Q$ are exactly the intersection of those three sets of maximisers. A member attains the sum of the separate maxima. Missing any maximum incurs a strictly positive deficit. Consequently the first maximiser in camera order is unchanged by any positive repricing under this hypothesis.
+
+A simple construction shows why volume gain can differ from path coverage. In an abstract view library put $c\ge1$ independent fair occupancy bits on one path, all visible in one view. Each of $n$ distractor views sees $c+1$ independent fair bits, disjoint from all other views and from the path. Volume gain first visits the $n$ distractors, taking $n+1$ views for the decision. Path coverage needs one. Since $|\mathcal U|=c+n(c+1)\le 2c(n+1)$, the ratio is at least $|\mathcal U|/(2c)$. This construction allows a variable camera library and holds the belief weights fixed.
+
+\head{What changed in the stored beliefs}
+For both projections we round each price product to single precision, sum the products and add coverage in that precision. The 301 beliefs come from 108 bays in six unpriced development episodes. On unused views, the ordered projection uses double-precision reductions with single-precision channel storage. It gives two all-zero channels on 67 beliefs, at least one common maximiser on all 301 and multiple common maximisers on 300. Exchanging $(\omega_B,\omega_C)=(0.25,4)$ and $(4,0.25)$ with single-precision reductions changed 33 decisions. A common maximiser remained on 289 prefixes. In 25 of the 33 switches this camera was still optimal at both prices, but rounding changed which tied camera came first. The largest relative score gap was $1.18\times10^{-7}$. The ordered projection removed the switches. Under this projection, allowing visited cameras and setting the coverage coefficient to zero led both price settings to select a visited view on the same 192 prefixes.
+
+In separate comparisons, scarcity-based early stopping changed mean throughput by $-0.84$ to $-0.16$ items/min over eight settings, with seven adjusted $p$-values below 0.05. At 2.5 times the travel distances, 83.3--90.6\% of speculative departures reached the intended service. Adding them to deterministic reservations changed the rate by $-0.25$ to $+0.01$ items/min over four settings (minimum $p_H=0.113$). Adding a learned residual to matching changed the equally weighted mean over 16 settings by $-0.208$ items/min, crossed interval $[-0.336,-0.046]$.
+
+\head{Lease timing and revision counts}
+Let $E$ be the advertised end of current travel or service. An active reservation expires at $E+aD_k\mathbf1\{\mathrm{travelling}\}+g$, where $D_k$ is the service duration. The triples $(\tau,a,g)$ for Loose, Balanced and Strict are $(0.2,0.45,0.10)$, $(0.5,0.72,0.25)$ and $(1,1,0.50)$, with $g$ in seconds. Live competitors known to the robot for the same bay, skill and issued version take priority by earlier $E$, then lower robot index.
+
+A source update selects the three robots whose home depots are nearest to the bay in Manhattan distance with ties ordered by $(i-m)\bmod N$ for $N$ robots. A voluntary change from a live assignment requires membership of this group and $v_{im}-(1.2k_{\rm old}-t_{\rm old})>\tau$. The old score uses only the stage and remaining travel. The direct count is the number of distinct robots that switch from a live assignment at another bay to the reporting bay in response to its update. One-hop counts include other responses to the same message. Cascades also include changes induced by later messages. A local admission check can still refuse a stale primary request from outside this neighbourhood.
+
+Radio settings use delay and loss pairs $(0\,\mathrm{s},0\%)$, $(1.5\,\mathrm{s},0\%)$, $(3\,\mathrm{s},0\%)$, $(3\,\mathrm{s},15\%)$ and $(5\,\mathrm{s},30\%)$. Losses are drawn by destination. Co-located observations bypass the link. Global replanning also checks current stage and version on arrival.
+
+
+\pagehead{S4. Joint disturbances and exposure}
+
+Within each table B uses original perception and push selection with unguarded physical starts. L adds Balanced. P updates perception and push selection. U combines the updated module and Balanced. Each row pools 50 runs. Done is the number retrieved and In the number arriving. F counts V bays declared blocked before clearing, at most once per bay. Old counts physical starts using an obsolete version. Starts includes all clear and grasp admissions. Linked counts events on services admitted at an obsolete version. All includes all recorded collisions or instabilities.
+
+\newcommand{\armtable}[2]{\tab{#1}{llrrrrrrrr}
+{Condition & Arm & Done & In & F & V & Old & Starts & Linked & All}{#2}}
+\armtable{Specialist teams, 90\,s batch.}{exposure1}
+\armtable{Multi-ability teams, 90\,s batch.}{exposure2}
+\armtable{Multi-ability teams, 120\,s replenishment.}{exposure3}
+
+An event is counted once for a completed service with positive collision energy, an approach or withdrawal collision, unstable contact or a tipped target. Admission precedes completion. The two counts can refer to different sets of services at the end of a run.
+
+The batch rate uses 90\,s unless all 18 targets are retrieved earlier. This occurred in all four nominal MA arms for seed 8000017. Replenishment follows retrieval or retirement after a uniformly distributed delay of 1--6\,s. For this workload divide Done by 100 team minutes to obtain mean throughput. Retrieval percentage instead averages the 50 within-run fractions. A ratio of the two totals weights runs with more arrivals more heavily.
+
+\pagehead{S4.1. Pairing, reconstruction and reproducibility}
+
+\head{What an observation represents}
+Main fleet and joint studies use seeds 8000000--8000049. Fleet replication uses 9000000--9000049. In nominal arms B and L we reran 300 radio cases and matched their recorded outcomes. With 9 robots and 18 bays the scale experiment repeats the main balanced SA batch for PipeMatch and CORAL-v1 (50 and 250 records) and 50 Strict radio cases at 3\,s delay and 15\% loss. Sharing a seed makes the initial conditions comparable. Camera choices and the arrival times of later targets depend on the policy. In the fleet simulation each bay supplies its own stream for depth and independent pixel errors. The sensor seed, camera and clearing count determine patch locations. The executing robot uses a specified grasp path if one is given, otherwise the first certified index or the highest survival score if none is certified.
+
+We use a separate sign per paired environment in the exact signed-rank calculation, conditional on the magnitudes under the null. Differences are rounded to 12 decimal places, zero differences omitted and ties assigned their average rank. The joint experiment uses U minus B, P minus B, U minus P, L minus B and the interaction $(\mathrm U-\mathrm P)-(\mathrm L-\mathrm B)$. Each outcome and contrast defines a separate Holm family of nine conditions. This gives 95 families and 855 tests. Bootstrap seeds for the single-bay, fleet and joint studies are 97041, 120226 and 20261203. The first uses 20,000 draws, the other two 10,000. Weights for CORAL-v1 use seeds 101, 202, 303, 404 and 505. Hybrid matching and heterogeneous reinforcement learning use the first three. Crossed intervals resample both policy weights and environment seeds.
+
+\head{Selection of examples and clearing controls}
+Figures 1 and 2 use the first qualifying pair in seed order under fixed $5\times5$ patches, seed 1900009. The V run retrieves without clearing and its companion B-1 run retrieves after one push triggered by closure. The frontal depth and label arrays are identical. Complete body geometry and the rejected sweep are evaluator annotations. Figure 5 uses nominal sensing on constructed chains 2600000--2600059. Seed 2600002 is the first successful two-contact chain with a verified second stroke. The first seed overall gives the unsuccessful comparison.
+
+The unfiltered cohort uses seeds 2500000--2500149 and equal groups of mugs, cartons and bottles. Here the reference search uses object displacements in six directions and permits repeated pushes. It finds 31 bays with a feasible zero-yaw grasp and 17 requiring nonzero yaw. This geometric split differs from the observation-based D/V distinction for matched triplets. The first solution appears at depth one for 71 bays and depth two for 25. Six have no solution in the search. Full and Single (code identifier \texttt{no\_dag}) share shape-specific fitting. The other policies use cylindrical fitting and the same shape-aware evaluator. On these 150 bays v1 retrieves 93 targets. Local heuristics using entropy near the target, entropy in the visible volume and an initial lateral push retrieve 74, 52 and 13, respectively. They also differ in stopping and fallback rules.
+
+\head{Records and replay}
+The archive includes the simulator and policy code, frozen weights, the single-bay episode index, annotated trajectories, fleet arrays and joint records. It gives signed first errors in V, per-view proposals, calibration opportunities and scheduler timings. The paired audit reconstructs 1,919 comparisons. The geometric audit checks each initial scene digest and grid point before evaluating all 48 poses at the true, estimated and, below 6\,mm, reflected positions. The ordering audit repeats the threshold calculations with equal radii grouped. The figure and table scripts join records by seed, class and condition. We also reran Full on 36 B episodes where only No LR declared blockage, 42 V episodes with budget pushes and 100 persistent-error V episodes to check the action sequence. Replay and host timing are separate checks.
+
+Reference runs used Linux x86-64 CPUs, Python 3.12.3, NumPy 1.26.4 and Torch 2.6.0. The implementation specifies accumulation order and precision for projection, gain and posterior calculations that can affect tie breaking. In the archived macOS arm64 comparison, 37,319 of 37,320 single-bay records agree exactly after removing timing arrays. A wall contact at seed 1900075 in B under Filter with 15\% flips changes a final disturbance measure by one binary64 spacing. All retrieval outcomes, 260 original online recordings and 1,800 joint records agree. For one SA batch seed (8000000) all 126 non-timing quantities across six fleet policies agree. These comparisons provide checks on numerical portability and add no statistical replicates.
+
+OpenAI Codex (GPT-6) and Google Antigravity (Gemini 4) assisted with programming and manuscript preparation. Codex also assisted with checking paired results and writing scripts to display depth and class arrays, render recorded geometry in Blender 5.2.2 and assemble Matplotlib plots and native PowerPoint elements. No learned image synthesis supplied observations or reference geometry.
 \end{document}

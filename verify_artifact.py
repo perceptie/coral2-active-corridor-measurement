@@ -7,7 +7,9 @@ Verifies:
    metrics across data/{single_bay_metrology,exact_trajectories,fleet_async_scaling,
    compound_stress_3fleet,verified_numbers}.json;
 3. Archived trajectory properties for seeds 1900009 (V/B-1) and 2600002/2600000 (B-2 success/abort);
-4. All five symbolic & finite-model proof suites in theory/verify_theory.py.
+4. Paired inference, measurement diagnostics, physical path tests at first estimates and
+   reflected estimates, observed histories and regenerated tables.
+5. All five symbolic & finite-model proof suites in theory/verify_theory.py.
 """
 from __future__ import annotations
 
@@ -182,6 +184,10 @@ def main() -> int:
     subprocess.run([sys.executable, "-B", str(ROOT / "supplementary/audit_pairs.py"), "--check"],
                    cwd=ROOT, check=True)
     subprocess.run([sys.executable, "-B", str(ROOT / "supplementary/audit_diagnostics.py")],
+                   cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "-B", str(ROOT / "supplementary/audit_article.py"), "--include-geometry"],
+                   cwd=ROOT, check=True)
+    subprocess.run([sys.executable, "-B", str(ROOT / "supplementary/audit_actions.py")],
                    cwd=ROOT, check=True)
     rep = check_theory()
     print(f"[PASS] Symbolic and finite-model suites ({rep['suites_passed']}/{rep['suites_total']} PASS)")

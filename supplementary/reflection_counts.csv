@@ -1,0 +1,17 @@
+subset,pairs,kept_both,kept_to_lost,lost_to_kept,lost_both,bays,changed_bays
+0.5x_depth,76,62,4,10,0,76,14
+nominal,82,59,3,18,2,82,21
+1.5x_depth,66,47,1,18,0,66,19
+2x_depth,53,36,1,16,0,53,17
+3x_depth,19,10,0,9,0,19,9
+pixel_flip_2pct,98,80,4,14,0,98,18
+pixel_flip_5pct,98,80,4,14,0,98,18
+pixel_flip_10pct,98,80,4,14,0,98,18
+pixel_flip_15pct,98,80,4,14,0,98,18
+structured_patch_3x3,99,80,4,15,0,99,19
+structured_patch_e3,95,84,2,9,0,95,11
+structured_patch_5x5,84,75,5,4,0,84,9
+structured_patch_7x7,32,32,0,0,0,32,0
+view_persistent_3d_mislab,0,0,0,0,0,0,0
+All,998,805,36,155,2,100,44
+Distinct,369,273,13,81,2,100,44

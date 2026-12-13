@@ -1,5 +1,20 @@
 """Emit LaTeX rows and the joint first-registration audit from archived records."""
-from draw import *
+from pathlib import Path
+import json, os
+root=Path(__file__).resolve().parents[2]
+data=Path(os.getenv('CORAL_DATA',root/'data'))
+out=Path(os.getenv('CORAL_BUILD',root/'build'))
+out.mkdir(parents=True,exist_ok=True)
+def read(name):
+    return json.loads((data/(name+'.json')).read_text())
+s=read('single_bay_metrology')
+raw=s['episode_index']['rows_by_stage_sensor_method_protocol']
+v=read('verified_numbers')
+conds=['nominal','2x_depth','3x_depth','pixel_flip_5pct','pixel_flip_10pct',
+       'structured_patch_e3','structured_patch_5x5','view_persistent_3d_mislab']
+labs=['Nominal','2× depth','3× depth','5% flips','10% flips','3–5 px patches','5 × 5 patches','Persistent']
+def bay(i,a):
+    return raw['held/'+conds[i]+'/'+a+'/B']
 import csv
 from collections import Counter
 def rows(name,data):
@@ -97,3 +112,126 @@ for group,sc in zip(['SA batch','MA batch','MA dynamic'],['SA-Het/Balanced/batch
                   'stale_linked_events','all_collisions_instabilities')]])
     rows('exposure'+str(len(cells)//3),block)
 rows('matrix',cells)
+
+# Conditional first-fit accounting for view-resolvable bays.
+def selected(k,method,reg):
+    x=[r for r in raw[f'held/{k}/{method}/B'] if r[1]==reg]
+    assert len(x)==len({r[0] for r in x})==100
+    return {r[0]:r for r in x}
+depth=[]
+for n in [order[1],order[0],*order[2:5]]:
+    rec=[extra[n]]
+    for method in ('full','robust'):
+        g=selected(n,method,'V').values()
+        assert all(r[9] is not None for r in g)
+        kept=sum(not r[9] for r in g)
+        recovered=sum(r[9] and success(r) for r in g)
+        missed=sum(not r[9] and not success(r) for r in g)
+        total=sum(map(success,g))
+        assert kept+recovered-missed==total
+        rec.extend([kept,recovered,missed,total])
+    depth.append(rec)
+rows('retention',depth)
+
+# Match LR ablation by seed. A missing time is not a late declaration.
+times=[]
+with (data.parent/'supplementary'/'paired_results.csv').open() as stream:
+    intervals={r['condition']:r for r in csv.DictReader(stream) if
+               (r['study'],r['scenario'],r['stratum'],r['lhs'],r['rhs'],r['metric'])==
+               ('bay','held','B','full','full_no_lr','retrieval')}
+for n in conds[3:7]:
+    for reg in 'DV':
+        x,y=(selected(n,m,reg) for m in ('full','full_no_lr'))
+        assert x.keys()==y.keys() and all(success(x[i])==success(y[i]) for i in x)
+    x,y=(selected(n,m,'B') for m in ('full','full_no_lr'))
+    assert x.keys()==y.keys()
+    count=Counter()
+    for seed,a in x.items():
+        b=y[seed]
+        t,u=a[6],b[6]
+        if t is None and u is None: label='neither'
+        elif t is None: label='absent'
+        elif u is None or t<u: label='earlier'
+        elif t==u: label='same'
+        else: label='later'
+        count[label]+=1
+        if success(a)!=success(b):
+            count[label+('win' if success(a) else 'loss')]+=1
+    for name in ('same','earlier','neither'):
+        assert not count[name+'win'] and not count[name+'loss']
+    assert not count['earlier']
+    q=intervals[n]
+    delta=sum(int(success(x[i]))-int(success(y[i])) for i in x)
+    assert delta==float(q['delta'])
+    times.append([extra[n],count['same'],count['later'],f"{count['laterwin']}/{count['laterloss']}",
+                  count['absent'],f"{count['absentwin']}/{count['absentloss']}",count['neither'],
+                  '$%+d$'%delta,'$[%d,%d]$'%(float(q['ci95_low']),float(q['ci95_high']))])
+rows('latetests',times)
+
+chains=[]
+for stage,reg,title in [('chain',None,'Constructed'),('raw',None,'Unfiltered'),
+                         ('raw','B-1',r'\quad B-1'),('raw','B-2',r'\quad B-2')]:
+    x,y=({r[0]:r for r in raw[stage+'/nominal/'+a+'/B'] if reg is None or r[1]==reg}
+         for a in ('full','no_dag'))
+    assert x.keys()==y.keys()
+    chains.append([title,len(x),sum(r[11]>0 for r in x.values()),sum(map(success,x.values())),
+                   sum(map(success,y.values())),sum(success(x[i]) and not success(y[i]) for i in x),
+                   sum(not success(x[i]) and success(y[i]) for i in x)])
+rows('chains',chains)
+rows('noclear',[[name,z['retrieved'],z['v_false'],z['b_detected'],fmt(z['mean_views'])]
+                for name,arm in [('Collision','collision'),('v1','v1'),('Full','full')]
+                for z in [s['protocol_A']['arms'][arm]]])
+
+summary=Path(os.getenv('CORAL_AUDIT',root/'supplementary'))
+with (summary/'geometry_counts.csv').open() as f:
+    geo={r['sensor']:r for r in csv.DictReader(f)}
+def metrics(g):
+    return [g[n] for n in ('under6','lost_under6','retained','all_captures_collide','no_capture','all_48_capture','lost_despite_48','beyond_outer')]
+rows('geometry',[[extra[key] if key!='All' else r'\midrule All settings',*metrics(geo[key])]
+    for key in [order[1],order[0],*order[2:],'All']])
+rank=json.loads((summary/'radial_counts.json').read_text())
+rows('ordering',[[label,*[rank[key][name] for name in ('rows','mixed','inversions','cross_pairs','reversed_pairs','common_errors','local_errors')]]
+     for key,label in [('all','All settings'),('depth','Depth only'),('transient','Transient labels'),
+                       ('excluding_persistent','Without persistent errors'),('distinct_vectors','Distinct signed estimates'),
+                       ('under_6',r'$e<6$\,mm'),('under_6_distinct',r'Distinct with $e<6$\,mm')]])
+# Timing and the class-specific components of Full minus Robust.
+rows('alternatives',[[L[i],*['%d/%d'%(r[2*j+1],r[2*j+2]) for j in range(3)],
+                      '$%+.2f$'%q['delta_pp'],'$[%.2f, %.2f]$'%tuple(q['ci95_pp'])]
+                     for i,r in enumerate(abc) for q in [s['protocol_B'][r[0]]['paired']['full-robust']['retrieval']]])
+
+
+# Post hoc stratification. All of these counts have the same joins as the printed figures.
+def records(p):
+    with p.open() as stream:
+        return {(d['sensor'],int(d['seed'])):d for d in csv.DictReader(stream)}
+fits=records(summary/'geometry_by_fit.csv')
+poses=records(data.parent/'supplementary'/'positions.csv')
+assert fits.keys()==poses.keys() and len(poses)==1400
+def breakdown(n):
+    out=Counter()
+    for seed,r in selected(n,'full','V').items():
+        key=n,seed
+        e=poses[key]
+        g=fits[key]
+        assert (r[3],r[9],r[5])==(e['status'],int(e['anchor_infeasible']),int(e['clears']))
+        assert r[9]==(int(g['feasible'])==0)
+        lab='kept' if int(g['feasible']) else 'collision' if int(g['capture']) else 'capture_failure'
+        out[lab]+=1
+        if success(r):
+            out[lab+'_retrieved']+=1
+            if not r[5]:
+                out[lab+'_without_push']+=1
+        if lab!='kept' and int(e['first_guarded']):
+            out['guarded_loss']+=1
+            out['guarded_retrieved']+=int(success(r))
+    return out
+counts={n:breakdown(n) for n in order}
+close_losses={int(seed) for (n,seed),e in poses.items() if int(e['anchor_infeasible'])
+              and float(e['dx_mm'])**2+float(e['dy_mm'])**2<36}
+with (out/'followup.csv').open('w',newline='') as stream:
+    keys=sorted(set.union(*(set(q) for q in counts.values())))
+    cw=csv.writer(stream,lineterminator='\n')
+    cw.writerow(['sensor']+keys)
+    for n in order:
+        cw.writerow([n]+[counts[n][k] for k in keys])
+print('Below 6 mm, distinct V bays with loss:',len(close_losses))

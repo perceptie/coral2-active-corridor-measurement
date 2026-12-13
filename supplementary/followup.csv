@@ -1,0 +1,15 @@
+sensor,capture_failure,capture_failure_retrieved,capture_failure_without_push,collision,collision_retrieved,collision_without_push,guarded_loss,guarded_retrieved,kept,kept_retrieved,kept_without_push
+nominal,1,1,1,34,24,24,0,0,65,65,65
+0.5x_depth,0,0,0,32,30,30,0,0,68,68,68
+1.5x_depth,10,9,9,37,28,28,0,0,53,52,52
+2x_depth,19,12,12,40,33,33,0,0,41,39,39
+3x_depth,36,24,24,47,37,36,0,0,17,15,15
+pixel_flip_2pct,1,0,0,15,0,0,16,0,84,84,84
+pixel_flip_5pct,1,0,0,15,0,0,16,0,84,84,84
+pixel_flip_10pct,1,0,0,15,0,0,16,0,84,84,84
+pixel_flip_15pct,1,0,0,15,0,0,16,0,84,84,84
+structured_patch_3x3,1,0,0,15,0,0,16,0,84,84,84
+structured_patch_5x5,16,0,0,4,0,0,20,0,80,80,80
+structured_patch_7x7,68,3,3,0,0,0,63,0,32,32,32
+structured_patch_e3,5,2,2,9,0,0,12,0,86,86,86
+view_persistent_3d_mislab,100,0,0,0,0,0,94,0,0,0,0

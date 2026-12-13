@@ -1,6 +1,22 @@
 # CORAL 2.0 · From corridor evidence to a physical service start
 
-These extended arguments for CORAL use LaTeX with `amsmath` and `amssymb`. They follow the measurement from the first registered view to admission of a clearing or grasping command. The notation is local to these proofs.
+These extended arguments for CORAL use LaTeX with `amsmath` and `amssymb`. They follow the measurement from the first registered view to admission of a clearing or grasping command. The notation and numbering are local to these proofs. The first argument below gives the capture limits used in the article. The closure proof and the scene-level partition together give the article's single-lock bound. The remaining sections give the coverage, clearing and admission results.
+
+## Position error and the last feasible grasp
+
+Fix an initial upright mug in the simulator. Let $r\in[28,32]$ be its radius in millimetres and let $\Delta$ be the measured horizontal centre minus its reference value. For a library entry with orthonormal horizontal axes $u,v$ and opening $w\in\{82,85\}$, put $a=-u^\top\Delta$ and $b=-v^\top\Delta$. Every library height intersects the mug flank with the specified vertical margins. The [capture test](../code/simulator/coral/physics_push_grasp.py) reduces to
+
+$$
+r-64<a<6,\qquad |b|<w/2-r .
+$$
+
+The closest edge of this open rectangle lies 6 mm from the origin. The rear and lateral margins are at least 32 and 9 mm. Thus every entry passes capture when $\|\Delta\|_2<6$, and $\Delta=-6u$ exhibits failure at the boundary for the chosen entry. At the other extreme, $|a|<36$ and $|b|<14.5$ give $\|\Delta\|_2<\sqrt{36^2+14.5^2}$ for any passing entry. Neither calculation accounts for obstacles.
+
+Let $A_s(\Delta)$ indicate that some entry passes both capture and the continuous collision test in scene $s$. It is evaluated afresh over all 48 motions, including any feasible motions newly available after the displacement. Compare $A_s(\Delta)$ with $A_s(-\Delta)$ for measured offsets strictly inside the capture radius. Every deterministic rule depending only on $s$ and $\|\Delta\|_2$ assigns the same label to both positions. Each discordant pair therefore contributes at least one error over the two positions. This observation also holds for non-monotone rules. It concerns a geometric test using the same length twice. It assigns no probability to the reflected position.
+
+The [geometric audit](../supplementary/geometry_audit.py) checks analytical and simulator capture masks on the first estimates and confirms all 48 capture tests at their unrounded reflections inside the ball. The [ordering audit](../supplementary/radial_audit.py) asks a different question using only recorded positions. If a smaller error loses all paths while a larger error retains one, an upper threshold on the norm cannot classify both correctly for that bay. These two audits do not use path certificates from the online map. The map samples a finite translated template. Some cell centres inside the open-hand sweep can lie outside this template.
+
+## Extended decision arguments
 
 ```latex
 \section{Corridor evidence, clearing and execution}
@@ -212,8 +228,9 @@ are seen. Within one frame a bounded silhouette patch may corrupt
 every pixel of a local neighborhood. Suppose each view yields an
 inlier pose proposal with probability at least $1-q$, where
 $0\le q<1/2$. In local pose coordinates, inliers lie in a common
-coordinate box about the true pose throughout which a feasible sweep
-persists. Evaluate a fixed-horizon consensus lock. Suppose it returns a pose in that box
+coordinate box about the true pose. Assume each position obtained
+from that box after clipping and quantization has a feasible entry,
+which may depend on position. Evaluate a fixed-horizon consensus lock. Suppose it returns a pose in that box
 whenever a strict majority are inliers (the coordinate median is an
 example). Then
 \begin{equation}
@@ -330,6 +347,9 @@ gains and the next greedy gain is at least their maximum. Thus
 where $\mathrm e=\exp(1)$ and iteration starts at $A_0=\varnothing$
 \cite{c2nemhauser}. Recomputing the belief changes the set function.
 
+For this binary calculation, every ambiguous sweep has at least one
+unknown and all its known cells are clear. One blocker rejects it and
+revealing the last free cell certifies it without a further score.
 Under exact local revelation of one previously unknown cell in either
 of its two states, let $d_t(u)$ count incident ambiguous sweeps and
 $s_t(u)$ count those for which $u$ is the sole unknown. Only the
@@ -517,16 +537,14 @@ still contain unknown cells. \hfill$\square$
 Commands travel over channels with arbitrary finite delays
 $\Delta_{ii'}(t_{\mathrm{send}})\ge0$ and packet loss probability
 $p_{\mathrm{drop}}\in[0,1)$, where $i,i'$ index network endpoints
-and $t_{\mathrm{send}}$ is the send time. The safety claim is pathwise and requires
+and $t_{\mathrm{send}}$ is the send time. The admission invariant holds on each trace. It requires
 no independence or fairness of delivery. At each bay use a
-non-reused integer physical epoch $e_m\ge0$. Every displacing push
-and every new target generation increments it and invalidates old
-certificates. Synchronize all such changes, including arrivals, with
+non-reused integer physical epoch $e_m\ge0$. Increment it for each registered displacement and each
+new target, invalidating old certificates. Synchronize all such changes, including arrivals, with
 the local service lock. Each command carries its issuing epoch
-$e_{\mathrm{cmd}}$, bay, target and requested skill. At arrival, one
-atomic local transition checks the epoch, verifies current evidence
-for this target and skill, acquires exclusive service if idle, and
-starts physical execution. A clearing start requires local clearing
+$e_{\mathrm{cmd}}$, bay, target and requested skill. For a push or grasp, one
+atomic local transition checks the epoch, verifies the current
+service stage, acquires exclusive service if idle and starts execution. A clearing start requires local clearing
 authorization and a grasp start requires local grasp authorization.
 A waiting handoff requires a fresh authorization to issue a new
 command for a later epoch.
@@ -534,7 +552,7 @@ command for a later epoch.
 \emph{Proof.} Order the bay's atomic transitions by their
 linearization points. Message delivery can change a robot's mirror
 or intent. The only transitions that start physical service require
-$e_{\mathrm{cmd}}=e_m$ at that same point. A preceding physical
+$e_{\mathrm{cmd}}=e_m$ at that same point. A preceding registered
 change has already incremented $e_m$. A subsequent change cannot
 precede this start in the local order. Thus
 \begin{equation}
@@ -560,8 +578,9 @@ where $\mathcal N_{\mathrm r}(m)$ is the bay's designated set of directly
 coupled robots, $\Delta U_i(m)$
 is the proposed raw score minus $(1.2 k_{\mathrm{old}}-t_{\mathrm{old}})$
 with the old skill index and remaining travel time. The reference omits slack,
-skill cost and retention bonus. Membership is assigned by the three nearest
-depots in Manhattan distance with ties ordered by $(i-m)\bmod N$.
+skill cost and retention bonus. Select the three robots whose home depots are nearest
+to the bay by Manhattan distance, breaking ties by $(i-m)\bmod N$.
+Robots may share a depot.
 Here
 $\tau_{\mathrm{rep}}\ge0$ is the hysteresis threshold, and
 $\mathcal R_{\mathrm{dir}}(m)$ contains robots directly revising a
@@ -578,15 +597,17 @@ cumulative fraction of a fleet of $N$ robots can exceed $3/N$.
 \hfill$\square$
 ```
 
+The [simulator](../code/fleet_async/fleet_core/radio.py) checks the requested stage for an observation. The version invariant applies to a push or grasp. The bay advances its version at target activation or when a clearing action moves a body centre by more than 0.1 mm. A primary push or grasp must still have its issued version. A matching follow-on reservation can receive a new local instruction for the current version at arrival. Unregistered movement and measurement error remain possible.
+
 ### Archived evidence and scope
 
 | Result | Observation in the shelf simulator |
 | --- | --- |
 | Conditional crossing bound | The eligible clear-path trials are too sparse to establish the conditional null empirically. |
-| Registration and rejection | The first accepted centre can lose every feasible grasp. Later observations can recover one. |
+| Registration and rejection | [Reversing the signed error](../supplementary/reflection_counts.csv) changes access in 191 of 998 tests below 6 mm. These are hypothetical positions relative to the same reference. The first accepted estimate can precede the lock used in the bound. |
 | Frozen coverage | The price probe uses 301 fixed development beliefs. The intersection of all three maximizing sets is nonempty at each, with multiple views in 300 cases. This statement concerns the stored channels after ordered projection. A different observation stream changes the problem. |
 | Two-step removal | The physical simulator displaces obstacles. It tests the planner separately from the idealized removal result. |
-| Serialized admission | Version checks exclude obsolete starts in the model. The observed all-cause contact counts remain positive. |
+| Serialized admission | Version checks exclude obsolete clear or grasp starts in the model. The observed all-cause contact counts remain positive. |
 
 ### References for the derivations
 

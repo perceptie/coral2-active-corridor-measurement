@@ -255,7 +255,7 @@ def bay_rows(data):
                     r = a[key]
                     if key[1] == "V" and closed(r):
                         print(f"Full V error {stage}/{sensor} seed={key[0]} "
-                              f"first_closed={r['first_closed']} first_lock_infeasible={r['anchor_infeasible']} "
+                              f"first_closed={r['first_closed']} first_fit_infeasible={r['anchor_infeasible']} "
                               f"clears={r['clears']} status={r['status']}")
 
 
@@ -385,7 +385,22 @@ def price_rows(data):
         require(counts32[setting].sum(axis=0).tolist() == [n, 0, 0], ("sensitivity", setting))
     common32 = sum(n > 0 for n, _ in diagnostics32.values())
     require(common32 == 289, "sensitivity common maximizers")
-    print(f"Prices: all {len(common)} beliefs have a common maximum of both channels and local "
+    shared_after_switch = 0
+    for record in sensitivity.values():
+        choices = record["scores"]["registered_F0.2"]["chosen"][0]
+        if choices[0] == choices[1]:
+            continue
+        terms = np.asarray(record["spectra"], dtype=np.float32)
+        local = np.asarray([-np.inf if x == "visited" else x for x in record["local"]], dtype=np.float32)
+        common_view = (terms == terms.max(axis=0)).all(axis=1) & (local == local.max())
+        scores = np.asarray([terms[:,0]*np.float32(w) + terms[:,1]*np.float32(v)
+                            + np.float32(.2)*local for w,v in price["registered"]])
+        require(scores.argmax(axis=1).tolist() == choices, "first tied camera")
+        optimal = (scores == scores.max(axis=1,keepdims=True)).all(axis=0)
+        shared_after_switch += int((common_view & optimal).any())
+    require(shared_after_switch == 25, "common optimum after a switch")
+    print(f"Of 33 strict float32 switches, {shared_after_switch} keep a common optimum at both prices.")
+    print(f"Ordered price projection: all {len(common)} beliefs have a common maximum of both channels and local "
           f"gain, {multiple} have multiple. All choices match the first common maximizer of "
           f"their active terms. Zero local weight changes {different} selections, "
           f"all to visited views, including {frontal} to view 0.")

@@ -10,9 +10,9 @@ from .physics_push_grasp import GraspPose,COS,SIN,SLOPE,Z,parts,wall_mask
 N = int(np.prod(SHAPE))
 K = len(GRASPS)
 LOG_LEVELS = np.arange(-120,81,dtype=np.float32)/10
-LOG_FREE = -np.logaddexp(0.,LOG_LEVELS)
-PROB = 1/(1+np.exp(-LOG_LEVELS))
-ENTROPY = -(PROB*np.log2(PROB)+(1-PROB)*np.log2(1-PROB))
+LOG_FREE = (-np.logaddexp(0.,LOG_LEVELS.astype(np.float64))).astype(np.float32)
+PROB = 1/(1+np.exp(-LOG_LEVELS.astype(np.float64)))
+ENTROPY = (-(PROB*np.log2(PROB)+(1-PROB)*np.log2(1-PROB))).astype(np.float32)
 XYZ = LOW+(np.indices(SHAPE).reshape(3,-1).T+.5)*CELL
 
 @lru_cache(maxsize=256)
@@ -59,9 +59,13 @@ def projection(pose):
     """Voxel-centre visibility z-buffer for scoring hypothetical views."""
     right,up,fw = pose.basis
     delta = XYZ-pose.origin
-    z = delta@fw
-    col = np.floor(pose.width/2+(delta@right)*pose.focal/z).astype(int)
-    row = np.floor(pose.height/2-(delta@up)*pose.focal/z).astype(int)
+    def dot3(axis):
+        # Pixel ownership changes at integer boundaries. Separate products and sums.
+        products = delta * axis
+        return (products[:, 0] + products[:, 1]) + products[:, 2]
+    z = dot3(fw)
+    col = np.floor(pose.width/2+dot3(right)*pose.focal/z).astype(int)
+    row = np.floor(pose.height/2-dot3(up)*pose.focal/z).astype(int)
     inside = (col>=0)&(col<pose.width)&(row>=0)&(row<pose.height)&(z>0)
     # A ray to a voxel must enter the open face before touching a side or roof.
     t = -pose.origin[0]/delta[:,0]
@@ -350,7 +354,7 @@ class CorridorBelief:
                 empty_log = -np.logaddexp(0.,local_odds)
             empty_log[labels==TARGET] = 0.
             log_survival = np.add.reduceat(empty_log[self._inverse],self._starts,dtype=np.float32)
-            survival = np.exp(log_survival.astype(float))*valid
+            survival = np.array([_survival(float(x)) for x in log_survival])*valid
             cert &= survival>=1-self.cfg.collision_risk_limit
         amb = valid&~(cert|blk)
         self._eval = Evaluation(cert,amb,blk,valid,unknown,occupied,survival)
@@ -388,7 +392,7 @@ class CorridorBelief:
         np.logical_and(inside,unknown,out=views)
         visible[shadows[self.labels!=MISS]] = False
         utility = np.column_stack((weights*entropy,entropy,shell*entropy))
-        table = views.astype(np.float32)@utility
+        table = np.einsum("ik,kj->ij",views,utility,dtype=np.float64,optimize=False).astype(np.float32)
         table[list(self.visited)] = -np.inf
         self._gains = table
         return table
@@ -469,3 +473,10 @@ class CorridorBelief:
         self._kin = np.zeros(K,bool)
         self.visited.clear()
         self._eval = self._gains = self._attribution = None
+
+@lru_cache(maxsize=65536)
+def _survival(x):
+    from decimal import Decimal, localcontext
+    with localcontext() as ctx:
+        ctx.prec = 55
+        return float(Decimal.from_float(x).exp())

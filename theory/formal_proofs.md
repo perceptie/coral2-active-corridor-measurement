@@ -584,7 +584,7 @@ cumulative fraction of a fleet of $N$ robots can exceed $3/N$.
 | --- | --- |
 | Conditional crossing bound | The eligible clear-path trials are too sparse to establish the conditional null empirically. |
 | Registration and rejection | The first accepted centre can lose every feasible grasp. Later observations can recover one. |
-| Frozen coverage | The price probe uses 313 fixed development beliefs. Changing the observation stream changes the problem. |
+| Frozen coverage | The price probe uses 301 fixed development beliefs. The intersection of all three maximizing sets is nonempty at each, with multiple views in 300 cases. This statement concerns the stored channels after ordered projection. A different observation stream changes the problem. |
 | Two-step removal | The physical simulator displaces obstacles. It tests the planner separately from the idealized removal result. |
 | Serialized admission | Version checks exclude obsolete starts in the model. The observed all-cause contact counts remain positive. |
 

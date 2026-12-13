@@ -1,6 +1,6 @@
 # When is a grasp corridor blocked? Active measurement and revalidation for multi-robot shelf retrieval
 
-Research software and archived simulation evidence for CORAL-2.0 by Zixi Wang and Weimin Wu.
+Research software and simulation evidence for CORAL-2.0 by Zixi Wang and Weimin Wu. Experiment release **3.0.0** covers a complete CPU evaluation with the existing seeds, policies and checkpoints. Numerical changes can alter an online decision. The [previous release](https://github.com/perceptie/coral2-active-corridor-measurement/tree/15e3d5048900e287484a5c696d72084277d010df) retains the earlier results.
 
 [![Two shelf decisions and the cost of checking a command at arrival](figures/graphical_abstract.png)](figures/graphical_abstract.pdf)
 
@@ -19,19 +19,29 @@ python -m pip install numpy==1.26.4 sympy==1.13.1
 python verify_artifact.py
 ```
 
-This checks the release manifest, the datasets and recorded trajectories, [1,919 paired comparisons](supplementary/paired_results.csv), [the registration and probe calculations and 430,936 recorded scheduler calls](supplementary/audit_diagnostics.py), and five symbolic or finite-model suites. It leaves tracked files unchanged. It does not run controllers.
+This checks the release manifest, the datasets and recorded trajectories, [1,919 paired comparisons](supplementary/paired_results.csv), [the registration and probe calculations and 421,851 recorded scheduler calls](supplementary/audit_diagnostics.py), and five symbolic or finite-model suites. It leaves tracked files unchanged. It does not run controllers.
 
 | Archive | Contents |
 | --- | --- |
-| [Single bays](data/single_bay_metrology.json) and [trajectories](data/exact_trajectories.json) | 37,320 episodes and three detailed traces |
-| [Fleet](data/fleet_async_scaling.json) | 20,050 records including timing diagnostics, plus 313 development beliefs |
+| [Single bays](data/single_bay_metrology.json) and [trajectories](data/exact_trajectories.json) | 37,320 episodes and four detailed traces including a failed chain |
+| [Fleet](data/fleet_async_scaling.json) | 20,050 records including timing diagnostics, plus 301 development beliefs |
 | [Four-arm experiment](data/compound_stress_3fleet.json) | 1,800 runs and 855 tests in 95 families |
 | [Derived summaries](data/verified_numbers.json) | Archived statistics used alongside the episode arrays |
 | [Analysis](supplementary/REPRODUCIBILITY.md) | Pairing, diagnostic counts, table and figure generation |
 | [Theory](theory/formal_proofs.md) | Assumptions and derivations for the five arguments |
 
-## Execute a sample
+## Run the controllers
 
-[Runtime instructions](supplementary/RUNTIME.md) cover the C++17 assignment solver, [controller sources](code/), [weights](checkpoints/) and `python smoke_runtime.py --strict`. The public sample executes controllers. It does not reconstruct the entire historical batch or its timings. On macOS arm64 the two matched bay traces agreed with the archive, but a fresh two-push decision and most sampled team outcomes differed. Replaying the saved commands reproduced the two-push outcome. Use the archived records for the reported estimates.
+Install the [full dependencies](requirements.txt) in a fresh environment with a C++17 compiler. The [runtime guide](supplementary/RUNTIME.md) distinguishes the short controller check, full Linux evaluation and [non-timing comparisons](supplementary/platforms.json).
+
+On macOS, 37,319 of 37,320 single-bay records and all 1,800 combined records matched Linux after excluding single-bay timings. One disturbance value differed by one binary64 spacing. Every retrieval outcome agreed. For the fleet, only six controllers on one batch seed were checked across machines. The strict sample below passes on both systems. The full single-bay digest differs.
+
+```sh
+python -m pip install -r requirements.txt
+python smoke_runtime.py --strict
+python supplementary/run_matrix.py --preflight
+```
+
+For all 59,170 records use `python supplementary/run_matrix.py --run ../coral-run` on Linux. Its default allocation uses 56 logical CPUs. Adjust the worker counts for smaller machines. It writes a separate run directory. Wall times vary with host and load.
 
 See [CITATION.cff](CITATION.cff) for attribution and [LICENSE](LICENSE) for the software license.

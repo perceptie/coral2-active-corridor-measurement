@@ -5,13 +5,12 @@ import os
 from collections import defaultdict, Counter
 from pathlib import Path
 import numpy as np
-import torch,pulp
+from importlib.metadata import version
 from evaluate import *
 from inference import *
-from trajectories import read
+from trajectories import read, TRACE, PAIR_SENSOR, selection
 
-MAIN=OUT/'meas_m1_metrology_perc.json'
-TRACE=OUT/'m1_exact_trajectories.json'
+MAIN=OUT/'single_bay_metrology.json'
 NAMES={'v1':'CORAL-v1','filter':'Filter-3×3','robust':'RobustPose+3×3',
        'corrob':'RobustPose+3×3+Corrob','full':'CORAL-2.0 Full','calibrated':'CORAL-2.0 Calibrated',
        'full_no_lr':'Full without LR threshold','no_dag':'CORAL-2.0 w/o Dep-DAG',
@@ -21,11 +20,14 @@ TABLE=defaultdict(list)
 PROBE=defaultdict(list)
 
 def load():
+    TABLE.clear()
+    PROBE.clear()
     count=Counter()
     required={'held':28800,'raw':900,'chain':240,'cal':3780,'blind':3600}
     assert sum(len(v) for v in SPLITS.values())==len(set(sum(SPLITS.values(),[])))
     assert len(list((OUT/'rows').glob('*.json')))==840
     assert len(list((OUT/'probes').glob('*.json')))==420
+    online=set()
     signatures={}
     for stage,seed,reg in jobs(list(SPLITS)):
         rows=read(OUT/'rows'/f'{stage}_{seed}_{reg or "suite"}.json')
@@ -43,21 +45,37 @@ def load():
             assert signatures.setdefault(sigkey,r['frame0_sha256'])==r['frame0_sha256']
             TABLE[stage,s,k,a].append(r)
             count[stage]+=1
-            if 'online_sha256' in r:
-                assert r['online_sha256']==sha((OUT/'online'/f"{seed}_{r['regime']}.json").read_bytes())
+            recorded=(k=='full' and a=='B' and (stage=='chain' or
+                      (stage=='held' and reg in ('V','B') and s==PAIR_SENSOR)))
+            assert ('online_sha256' in r)==recorded
+            if recorded:
+                path=OUT/'online'/f"{seed}_{r['regime']}.json"
+                assert path not in online and r['online_sha256']==sha(path.read_bytes()),path.name
+                online.add(path)
         if stage=='held' or (stage=='cal' and reg in ('V','B')):
             probes=read(OUT/'probes'/f'{stage}_{seed}_{reg}.json')
             assert [p['sensor'] for p in probes]==list(CORE if stage=='held' else CORE[:-1])
             for p in probes:
                 assert p['seed']==seed and p['regime']==reg
+                if stage=='held':
+                    assert set(p['data'])==set(METRO)
+                    for proposal in p['data'].values():
+                        assert len(proposal['per_view_xy_mm'])==13
+                        assert proposal['registered']['n']==sum(q is not None for q in proposal['per_view_xy_mm'])
+                else:
+                    row=next(r for r in rows if r['sensor']==p['sensor'] and r['method']=='full')
+                    assert p['lock']==row['lock_view']
+                    before=row['pre_views'][:p['lock']]
+                    assert sorted(before+[q['view'] for q in p['postlock']])==list(range(13))
                 PROBE[stage,p['sensor'],reg].append(p)
+    assert online==set((OUT/'online').glob('*.json')) and len(online)==260
     assert dict(count)==required
     assert len(TABLE)==sum(len(cells(s)) for s in SPLITS)
     return dict(episodes=dict(count),total=sum(count.values()),cells={k:len(cells(k)) for k in SPLITS},
                 distinct_cells=len(TABLE),missing_cells=0,missing_episodes=0,nonfinite_numbers=0,
                 matched_inputs=True,unique_frame_groups=len(signatures),
-                complete_shards=840,diagnostic_shards=420,checked_online_records=260,
-                all_metrology_arms_locked=True,parity_checks_w3=15)
+                complete_shards=840,diagnostic_shards=420,checked_online_records=len(online),
+                all_metrology_arms_locked=True)
 
 def extract(s,k,stage='held',reg=None,protocol='B'):
     rows=TABLE[stage,s,k,protocol]
@@ -231,12 +249,16 @@ def suites(stage):
                     for shape in ('mug','carton','bottle')})
     return result
 
-def metadata():
-    assert np.__version__=='1.26.4' and torch.__version__=='2.6.0+cu124' and pulp.__version__=='3.3.2'
+def metadata(workers):
+    # Check the public package pins. The accelerator build is not used for single bays.
+    torch_version,pulp_version=version('torch'),version('pulp')
+    assert np.__version__=='1.26.4' and torch_version.split('+')[0]=='2.6.0' and pulp_version=='3.3.2'
+    assert 1<=workers<=44
     release=OUT.parents[1]
     manifest={name:h for h,name in (line.split('  ',1) for line in (release/'SHA256SUMS').read_text().splitlines())}
     sources={}
-    for p in [*m.SIMULATOR.rglob('*.py'), *OUT.glob('*.py'), OUT/'frozen_config.json', OUT/'scene_index.json']:
+    for p in [*m.SIMULATOR.rglob('*.py'), *OUT.glob('*.py'), OUT/'frozen_config.json',
+              OUT/'frozen_config.sha256', OUT/'scene_index.json']:
         name=str(p.relative_to(release))
         assert sha(p.read_bytes())==manifest[name],name
         sources[name]=manifest[name]
@@ -244,11 +266,13 @@ def metadata():
     def digest(paths):
         return sha(pack({p.name:sha(p.read_bytes()) for p in paths}))
     return dict(host=platform.machine(),python=sys.version,platform=platform.platform(),python_executable=Path(sys.executable).name,
-                torch=str(torch.__version__),numpy=np.__version__,pulp=pulp.__version__,
-                workers=42,threads={k:os.environ[k] for k in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS')},
+                torch=torch_version,numpy=np.__version__,pulp=pulp_version,
+                workers=workers,threads={k:os.environ[k] for k in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS')},
+                openblas_coretype=os.environ.get('OPENBLAS_CORETYPE'),
                 suite_manifest_sha256=sha((OUT/'scene_index.json').read_bytes()),
                 raw_episode_shards_sha256=digest((OUT/'rows').glob('*.json')),
                 raw_metrology_shards_sha256=digest((OUT/'probes').glob('*.json')),
+                raw_online_shards_sha256=digest((OUT/'online').glob('*.json')),
                 code_sha256={p.name:sha(p.read_bytes()) for p in OUT.glob('*.py')},
                 verified_upstream_sha256=sources,frozen_config_sha256=sha((OUT/'frozen_config.json').read_bytes()),
                 thresholds=TH,p0=m.GRID[0].p0,beta=.9,alpha_default=.05,controller_params=PARAMS,
@@ -257,27 +281,36 @@ def metadata():
                 protocol_matrix={k:cells(k) for k in SPLITS},bootstrap_replicates=B,bootstrap_seed=BS_SEED)
 
 NOTES={
- 'sampling':'All reported outcomes use fresh PERC_DIR episodes. Common seed, regime, camera and push count couple frame noise. Every seed is run across the entire assigned matrix. The 1800000 block was historical benchmark development. The 1850000 block is separate. Calibration is disjoint from held and blind. Half of it contributed to the historical alarm selection. The historical blind set is a fixed replication split.',
+ 'sampling':'All reported outcomes use the supplied single-bay episodes. Common seed, regime, camera and push count couple frame noise. Every seed is run across the entire assigned matrix. The 1800000 block was historical benchmark development. The 1850000 block is separate. Calibration is disjoint from held and blind. Half of it contributed to the historical alarm selection. The historical blind set is a fixed replication split.',
  'noise':'Depth standard deviation in mm is scale × (1.5 + 4 z²) for range z in metres. All scales use 3% edge dropout. Structured patches use 2 or 3 edge-centred squares (e3 draws height and width independently from 3..5), object pixels only. Persistent corruption is the fixed-world layer.persistent simulator rule. Geometry never enters decisions.',
  'methods':'V1 first registration is single-frame Phase-1 fit with subsequent refitting. Filter, Robust and Corrob all use the same 15 mm depth-consistent 3x3 majority as Full. This differs from archived unconditioned majority baselines. Corrob adds distinct-view shared obstacle support to Robust. Full uses frozen alarm gating and the staged planner. Full_no_lr is an additional matched control, changing only the threshold gate. Calibrated is the requested prespecified alpha=.10. No tuning used test outcomes.',
  'calibration':'For each first Full lock freeze the anchor. V uses physically feasible sweeps. B uses wall-valid sweeps colliding in continuous simulator physics (capture-only failures excluded). Present remaining recorded pre-clear views, then unused cameras in ascending ID, once each. This fixed-lock diagnostic cannot change the policy. X is 1 for a sweep with a cell having >=2 current obstacle returns and prior support in another view, else 0. Include all post-lock frames in the monitored score including zeros without prior nomination. Active LR separately requires prior nomination and no previous threshold crossing. Online LR counts come only from actual guarded updates at the contemporaneous anchor. strict_previous_guard_lock excludes same-frame guard starts.',
  'calibration_limits':'p0_cal is one-sided 95% Wilson for the marginal monitored score. Repeated sweeps and views are dependent. Seed bootstrap resamples 60 paired triplets. A zero-event bootstrap is degenerate. Seed any-hit CP is a separate scene-level estimand. No eligible trials means undefined, never a zero rate. Neither the diagnostic nor an observed false-closure rate proves the per-history conditional null.',
  'operating':'B detection and V false closure use first closure before clearing. Mean unnecessary clears is the sum of all D/V pushes divided by all bays. A second mean uses D/V bays only. The Ville reference applies only to a retained fixed registration with a valid conditional null. Unconditional V outcomes also include the unguarded path. Reuse identical Full and Calibrated rows across tables.',
- 'uncertainty':'Measurand = Euclidean XY error at first pre-clear registration, in mm. For each static V/B scene, compute separate one-frame proposals in shelf coordinates at all 13 cameras with the fitting branch at the first lock. For Type A, sum the two within-scene sample variances and take the square root of their mean across scenes with at least two proposals. Repeat this calculation for the policy-selected subset of cameras. Frozen estimates are never copied across views. Each depth term propagates axial standard uncertainty via ray XY norm, RMS across accepted target-label returns through registration then across 300 scenes, without assuming independent pixels. Type B = RSS of 15/sqrt(12) voxel allowance, depth and norm of mean signed XY error on 180 separate calibration bays for the same sensor and method. The persistent diagnostic uses an extra calibration condition exclusively for the bias estimate. The final registration grid itself is 1.875 mm. Bias is an uncorrected allowance. Treat components as uncorrelated for this scenario budget. Overlap of repeatability and depth is possible. Combine u_A and u_B in quadrature and set U95 = 2u_c. Count radial errors at most U95. Empirical coverage can differ from 95%. This simulation provides no instrument traceability.',
+ 'uncertainty':'The measurand is the horizontal target centre in shelf coordinates. The reported radial error is the Euclidean distance from the first registered centre before clearing to the reference centre, in mm. For each static V/B scene, compute separate one-frame proposals in shelf coordinates at all 13 cameras with the fitting branch at the first lock. For Type A, sum the two within-scene sample variances and take the square root of their mean across scenes with at least two proposals. Repeat this calculation for the policy-selected subset of cameras. Frozen estimates are never copied across views. Each depth term propagates axial standard uncertainty via ray XY norm, RMS across accepted target-label returns through registration then across 300 scenes, without assuming independent pixels. Type B = RSS of 15/sqrt(12) voxel allowance, depth and norm of mean signed XY error on 180 separate calibration bays for the same sensor and method. The persistent diagnostic uses an extra calibration condition exclusively for the bias estimate. The final registration grid itself is 1.875 mm. Bias is an uncorrected allowance. Treat components as uncorrelated for this scenario budget. Overlap of repeatability and depth is possible. Combine u_A and u_B in quadrature and set the scenario diagnostic radius R (legacy field U95) to 2u_c. Count radial errors at most U95. Empirical coverage can differ from 95%. This simulation provides no instrument traceability.',
  'risk':'Use first pre-clear lock throughout for comparability, including v1 and the unguarded Full branch which can refit. Record separately whether the pose at actual closure was infeasible. Infeasible means no physically feasible registered corridor. Joint means retaining and falsely closed per 100 V. Conditional denominator is feasible locks. Where it is zero the conditional probability is undefined. Do not infer a theorem for a moving anchor.',
  'inference':'Percentile CIs (20,000 replicates, seed 97041) resample common seed blocks retaining D/V/B triplets or within SKU for natural bays. Exact two-sided McNemar uses discordant bay pairs. The bootstrap accounts for triplet dependence. The bay-level test assumes independence between pairs. Intervals are pointwise and unadjusted. Median difference is the difference of marginal medians under paired resampling. The median of paired deltas is separate. CP limits are one-sided 95%. Rates are fractions unless named pp.',
  'timing':'Measured wall-clock ms from perf_counter_ns under parallel load. Dep search is the incremental second stage only, per invoked search. Full planner times cover each plan() call including object fitting and single-stroke search. policy_act is provided for all controllers. Empty timing distributions are inapplicable. unsolved<=2 denotes no solution in the depth-two action library. Other actions might succeed.',
  'reproduce':'For the supported simulation checks see supplementary/RUNTIME.md. Wall times and hashes including wall times will vary.'}
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--workers',type=int,required=True,help='Worker count used to generate the episode shards')
+    args=parser.parse_args()
+    meta=metadata(args.workers)
     audit=load()
     print('audit',audit,flush=True)
     trace=read(TRACE)
-    output=dict(schema='CORAL2-SingleBay-v1',audit=audit,metadata=metadata(),definitions=NOTES,
+    chosen,policy=selection()
+    assert trace['selection']==policy and trace['controller_sha256']==meta['code_sha256']['meas_perception.py']
+    assert {k:v['recorded_online_sha256'] for k,v in trace['trajectories'].items()}=={
+        k:r['online_sha256'] for k,r in chosen.items()}
+    output=dict(schema='CORAL2-SingleBay-v1',audit=audit,metadata=meta,definitions=NOTES,
         trajectories=dict(file=TRACE.name,sha256=sha(TRACE.read_bytes()),selection=trace['selection'],
              verification=read(OUT/'logs'/'trace_validation.json'),
              recorded_sha256={k:v['recorded_online_sha256'] for k,v in trace['trajectories'].items()}))
-    assert all(x==output['trajectories']['sha256'] for x in output['trajectories']['verification'].values())
+    assert output['trajectories']['verification']=={
+        mode:output['trajectories']['sha256'] for mode in ('record','replay1','replay2')}
     output['calibration']={s:calibration(s) for s in CORE[:-1]}
     output['calibration_by_block']={str(first):{s:calibration(s,first) for s in CORE[:-1]} for first in (1800000,1850000)}
     output['operating_curve']=operating()

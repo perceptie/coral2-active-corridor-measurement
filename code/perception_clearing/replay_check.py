@@ -5,13 +5,19 @@ import subprocess
 import hashlib
 import json
 
+if not __debug__:
+    raise RuntimeError('Run without -O to enforce the replay checks')
+
 base=Path(__file__).resolve().parent
 (base/'logs').mkdir(exist_ok=True)
+validation=base/'logs'/'trace_validation.json'
+validation.unlink(missing_ok=True)  # A failed replay cannot reuse an earlier verdict.
 verified={}
 for mode in ('record','replay1','replay2'):
     result=subprocess.check_output([sys.executable,'-B','trajectories.py',mode],cwd=base,text=True)
     print(result.strip(),flush=True)
-    verified[mode]=result.split()[1]
-    assert verified[mode]==hashlib.sha256((base/'m1_exact_trajectories.json').read_bytes()).hexdigest()
+    label,verified[mode],_=result.split(maxsplit=2)
+    assert label==mode
+    assert verified[mode]==hashlib.sha256((base/'exact_trajectories.json').read_bytes()).hexdigest()
 assert len(set(verified.values()))==1
-(base/'logs'/'trace_validation.json').write_text(json.dumps(verified,indent=2)+'\n')
+validation.write_text(json.dumps(verified,indent=2)+'\n')

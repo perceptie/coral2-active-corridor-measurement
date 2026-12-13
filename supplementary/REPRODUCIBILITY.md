@@ -4,8 +4,11 @@ Start at the repository root. Use a fresh environment. For the archived checks i
 
 ## Check the reports
 
+[verify_numbers.py](verify_numbers.py) regenerates the numeric summary from four JSON files and checks the underlying contrasts, including the link from the combined design to the fleet file. The price audit tests the common maximizers and recomputes all price swaps. The [single-precision sensitivity data](price_float32.json.gz) are the second numerical evaluation of the same development paths. They add no observations to the statistical sample.
+
 ```sh
 python verify_artifact.py
+python supplementary/verify_numbers.py --check
 python supplementary/audit_pairs.py --check
 python supplementary/audit_diagnostics.py
 python figures/scripts/tables.py
@@ -14,9 +17,9 @@ diff -u supplementary/classes.csv build/classes.csv
 diff -u supplementary/registration.csv build/registration.csv
 ```
 
-The first command includes both audits. It verifies the SHA-256 list before testing archived statistics, redoing the pair audit and running the theory code in a temporary directory. The five examples and finite checks complement the analytical [proofs](../theory/formal_proofs.md). Run `python theory/verify_theory.py` only to replace the checked-in report with a report for your local environment.
+The first command includes all three audits. It verifies the SHA-256 list before testing archived statistics, redoing the pair audit and running the theory code in a temporary directory. The five examples and finite checks complement the analytical [proofs](../theory/formal_proofs.md). Run `python theory/verify_theory.py` only to replace the checked-in report with a report for your local environment.
 
-The [audit source](audit_pairs.py) specifies the estimands, block keys, tests, resampling and seeds. Use `--write` instead of `--check` only to replace [paired_results.csv](paired_results.csv). Read every row as left minus right. The paired audit uses episode arrays. Summary statistics in the plotting and table code also use archived aggregations. The three datasets have 59,170 records in total. Triplets, repeated policies, weight sets and shared environments introduce dependence. The 313 camera-price probes concern fixed development beliefs.
+The [audit source](audit_pairs.py) specifies the estimands, block keys, tests, resampling and seeds. Use `--write` instead of `--check` only to replace [paired_results.csv](paired_results.csv). Read every row as left minus right. The paired audit uses episode arrays. In the fleet file, the reference to averaging weights in `inference.confidence` means averaging outcomes across checkpoints within each environment seed. Each checkpoint is evaluated separately. Summary statistics in the plotting and table code also use archived aggregations. The three datasets have 59,170 records in total. Triplets, repeated policies, weight sets and shared environments introduce dependence. The 301 camera-price probes concern fixed development beliefs.
 
 [Position histories](positions.csv) are a projection of the original Full evaluation records in view-resolvable bays with clearing enabled. The first accepted estimate has signed horizontal errors dx and dy in mm. First guarded indicates that consensus was active at that fit. Empty first closure and clear reason fields denote no such event. The verifier joins the histories to all 1,400 corresponding public rows, checks radial errors and outcomes and reproduces the budget-triggered push counts. Each scene hash is shared across its 14 sensor settings.
 

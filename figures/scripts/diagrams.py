@@ -88,7 +88,7 @@ def summary(d,l,b,a):
     l(5,48,234,'Evaluator cutaways',gray,8.5)
     l(255,39,248,'Dynamic shelf simulation',blue,11,True)
     a([(248,29),(248,192)],gray,False,True,.7)
-    for j,(img,lab,t,col) in enumerate([('visible','Grasp at view 4','Three paths clear',green),
+    for j,(img,lab,t,col) in enumerate([('visible','Grasp at view 4','Three paths certified',green),
                                         ('obstructed','Look again','Push after view 5',red)]):
         y=55+69*j
         d.picture(12,y,72,63,str(out/'renders'/(img+'.png')))

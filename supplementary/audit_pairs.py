@@ -1,8 +1,10 @@
 """Audit paired outcomes in the three released simulation datasets (NumPy only).
 
 From the release root, run python3 supplementary/audit_pairs.py --check.
-Use --write to regenerate paired_results.csv. No simulations or summary tables
-are needed. CSV rows are contrasts within a condition, always lhs minus rhs.
+Use --write to regenerate paired_results.csv. The audit computes differences
+from individual records, then checks all 855 compound contrasts against the
+aggregates in the same dataset. No simulation is required. CSV rows are
+contrasts within a condition, always lhs minus rhs.
 positive/negative/tied count signs of paired differences, not desirability.
 Totals count events, nonzero counts affected bays or episodes. For interaction
 these columns count net changes and episodes with a change. Percentages are
@@ -19,9 +21,12 @@ For zero V errors, the one-sided exact upper rate is 1 - 0.05**(1/n_pairs).
 Rows selected by observed plans, second steps or closures are descriptive.
 
 Price rows describe view changes on the same development beliefs under the
-two recorded price vectors, comparing a given tie tolerance to zero. Prefixes
-share episodes, so there is no test on the individual beliefs.
-Fleet arrays have ascending episode IDs. Average weights within episode first.
+two recorded price vectors, comparing a given tie tolerance to zero. The
+unpriced path of each bay determines its number of prefixes. Prefixes share
+episodes, so there is no test on the individual beliefs. The platform-specific
+projection in price_float32.json.gz is a sensitivity check only. It adds no
+rows to the primary CSV.
+Fleet arrays have ascending episode IDs. Average outcomes over checkpoints within each episode first.
 Compound arms join on ep within fleet and sensor, even for dynamic runs whose
 arrivals can differ. Interaction compares the two conditional lease effects.
 Fleet and compound rows use 10000 paired draws (multinomial 120226 and index
@@ -33,8 +38,10 @@ below 5e-13 print as zero to remove floating-point cancellation noise.
 """
 import argparse
 import csv
+import gzip
 import io
 import json
+import math
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
@@ -48,6 +55,13 @@ FLEETS = ("SA-Het/Balanced/batch", "MA-Het/Balanced/batch", "MA-Het/Balanced/dyn
 EPISODES = range(8000000, 8000050)
 ARMS = ("baseline", "lease_only", "perc_only", "unified")
 CONDITIONS = ("nominal_sync", "flip5_async", "patch5_async")
+SPLITS = {
+    "cal": {*range(1800000, 1800030), *range(1850000, 1850030)},
+    "held": set(range(1900000, 1900100)),
+    "blind": set(range(2900000, 2900050)),
+    "raw": set(range(2500000, 2500150)),
+    "chain": set(range(2600000, 2600060)),
+}
 FIELDS = """study scenario condition stratum lhs rhs metric delta_unit n_pairs n_seeds
 lhs_total rhs_total lhs_nonzero rhs_nonzero lhs_mean rhs_mean delta ci95_low ci95_high
 positive negative tied test p_exact p_seed_flip holm_n p_holm""".split()
@@ -117,23 +131,27 @@ def interval(row, weights, values):
     row["ci95_low"], row["ci95_high"] = np.quantile(draws, [0.025, 0.975])
 
 
-def contrast(study, scenario, condition, stratum, lhs, rhs, metric, a, b, unit):
+def contrast(study, scenario, condition, stratum, lhs, rhs, metric, a, b, unit, effect=None):
     require(a.shape == b.shape and a.ndim == 1 and len(a) > 0, (study, scenario, metric))
     require(np.isfinite(a).all() and np.isfinite(b).all(), (study, scenario, metric))
-    d = np.round(a - b, 12)
+    if effect is None:
+        effect = a - b
+    else:
+        require(np.allclose(effect, a - b, rtol=0, atol=1e-12), (study, scenario, metric))
+    d = np.round(effect, 12)
     binary = study in ("bay", "price")
     scale = 100 if binary else 1
     row = dict(study=study, scenario=scenario, condition=condition, stratum=stratum,
                lhs=lhs, rhs=rhs, metric=metric, delta_unit=unit, n_pairs=len(d),
                n_seeds=len(d), lhs_mean=scale * a.mean(), rhs_mean=scale * b.mean(),
-               delta=scale * (a - b).mean(), positive=np.count_nonzero(d > 0),
+               delta=scale * effect.mean(), positive=np.count_nonzero(d > 0),
                negative=np.count_nonzero(d < 0), tied=np.count_nonzero(d == 0))
     if binary or unit == "count/ep":
         row.update(lhs_total=a.sum(), rhs_total=b.sum(),
                    lhs_nonzero=np.count_nonzero(a), rhs_nonzero=np.count_nonzero(b))
     if not binary:
         row.update(test="signed_rank", p_exact=signed_rank(d))
-        interval(row, bootstrap("compound" if study == "compound" else "fleet"), a - b)
+        interval(row, bootstrap("compound" if study == "compound" else "fleet"), effect)
     return row
 
 
@@ -145,11 +163,13 @@ def bay_index(data):
     expected = {"/".join([stage, *cell]) for stage, cells in design["protocol_matrix"].items()
                 for cell in cells}
     require(set(table) == expected and len(table) == 151, "bay design")
+    require(sum(map(len, table.values())) == 37320, "bay record count")
+    require(set(design["splits"]) == set(SPLITS), "bay splits")
+    for stage, seeds in design["splits"].items():
+        require(set(seeds) == SPLITS[stage] and len(seeds) == len(SPLITS[stage]), stage)
     keyed = {}
     for cell, records in table.items():
         stage, sensor, arm, protocol = cell.split("/")
-        if stage == "cal" or protocol != "B":
-            continue
         group = {}
         for record in records:
             require(len(record) == len(columns), cell)
@@ -157,14 +177,15 @@ def bay_index(data):
             key = r["seed"], r["regime"], r["sku"]
             require(key not in group, (cell, key))
             group[key] = r
-        seeds = design["splits"][stage]
-        require(len(set(seeds)) == len(seeds) == dict(held=100, blind=50, raw=150, chain=60)[stage],
-                stage)
-        if stage in ("held", "blind"):
+        seeds = SPLITS[stage]
+        if stage in ("cal", "held", "blind"):
             require(set(group) == {(s, g, "mug") for s in seeds for g in "DVB"}, cell)
+        elif stage == "chain":
+            require(set(group) == {(s, "B-2", "mug") for s in seeds}, cell)
         else:
             require(sorted(k[0] for k in group) == sorted(seeds), cell)
-        keyed[stage, sensor, arm] = group
+        if stage != "cal" and protocol == "B":
+            keyed[stage, sensor, arm] = group
     return keyed
 
 
@@ -238,21 +259,145 @@ def bay_rows(data):
                               f"clears={r['clears']} status={r['status']}")
 
 
-def price_rows(data):
-    price = data["camera_price"]
+def verify_price_scores(belief, next_view, settings):
+    """Recompute all choices from the archived arrays, independently of the simulator."""
+    prefix = belief["prefix"]
+    local = np.array([-np.inf if x == "visited" else x for x in belief["local"]], np.float32)
+    spectra = np.array(belief["spectra"], np.float32)
+    require(local.shape == (13,) and spectra.shape == (13, 2), "price inputs")
+    require(set(np.flatnonzero(np.isneginf(local))) == {0, *prefix}, "visited views")
+    require(np.isfinite(spectra).all() and not (np.isnan(local) | np.isposinf(local)).any(),
+            "nonfinite gain")
+    require(np.argmax(local) == next_view, "unpriced path successor")
+    require(set(belief["scores"]) == set(settings), "price settings")
+    # A common maximizer of all positive-weight terms also maximizes every
+    # such sum in exact arithmetic. Check this on the saved arrays only.
+    both = (spectra == spectra.max(axis=0)).all(axis=1)
+    common = both & (local == local.max())
+    winners = {0.: np.flatnonzero(both), .2: np.flatnonzero(common)}
+    first_matches = True
+    for setting, (weights, fraction) in settings.items():
+        # Round both products to binary32 independently before addition. A
+        # fused multiply-add changes ties for some clipping-endpoint probes.
+        scores = spectra[:, :1] * weights[:, 0] + spectra[:, 1:] * weights[:, 1]
+        if fraction:
+            scores += np.float32(fraction) * local[:, None]
+        best = scores.max(axis=0)
+        chosen = []
+        for tolerance in (0., 1e-6, 1e-4):
+            cut = best.astype(float) - tolerance * np.maximum(1., abs(best.astype(float)))
+            chosen.append((scores >= cut.astype(np.float32)).argmax(axis=0).tolist())
+        observed = belief["scores"][setting]
+        require(chosen == observed["chosen"], (setting, "price winners"))
+        options = winners[fraction]
+        first_matches &= bool(options.size and all(pair == [options[0]] * 2 for pair in chosen))
+        alternative = scores[chosen[0][::-1], [0, 1]]
+        gap = np.max((best - alternative) / np.maximum(np.float32(1), abs(best)))
+        require(float(gap) == observed["relative_gap"], (setting, "reciprocal gap"))
+    return int(common.sum()), first_matches
+
+
+def check_prices(price, split):
     beliefs = price["beliefs"]
-    keys = {(r["episode"], r["bay"], tuple(r["prefix"])) for r in beliefs}
-    episodes = {r["episode"] for r in beliefs}
-    require(len(keys) == len(beliefs) == 313 and len(episodes) == 6, "belief keys")
-    require(price["rtol"][0] == 0, "raw price comparison")
-    for setting in sorted(beliefs[0]["scores"]):
+    episodes = range(460110, 460116)
+    require(price["dev2"] == split == [episodes.start, episodes.stop - 1],
+            "development split")
+    require(price["rtol"] == [0., 1e-6, 1e-4], "price tolerances")
+    require(price["registered"] == [[.25, 4.], [4., .25]], "price vectors")
+    require(price["log_weight_clip"] == [-2., 2.], "price limits")
+    require(np.array_equal(np.array(price["clip_endpoints"], np.float32),
+                           np.exp([[-2., 2.], [2., -2.]]).astype(np.float32)), "clip vectors")
+    settings = {f"{tag}_F{fraction}": (np.array(price[tag], np.float32), fraction)
+                for tag in ("registered", "clip_endpoints") for fraction in (0., .2)}
+    paths = {}
+    for slot in price["bays"]:
+        key = slot["episode"], slot["bay"]
+        path = slot["path"]
+        require(key not in paths and 1 <= len(path) <= 6, ("unpriced path", key))
+        require(all(type(v) is int and 0 < v < 13 for v in path) and len(set(path)) == len(path),
+                ("unpriced views", key))
+        require(len(path) == 6 or slot["cert"] or slot["closed"] or not slot["view_available"],
+                ("premature stop", key))
+        paths[key] = path
+    require(set(paths) == {(e, b) for e in episodes for b in range(18)}, "development bays")
+    expected = {(e, b, tuple(path[:i])): v for (e, b), path in paths.items()
+                for i, v in enumerate(path)}
+    diagnostics, indexed = {}, {}
+    for r in beliefs:
+        key = r["episode"], r["bay"], tuple(r["prefix"])
+        require(key in expected, ("unexpected or duplicate belief", key))
+        diagnostics[key] = verify_price_scores(r, expected.pop(key), settings)
+        indexed[key] = r
+    require(not expected, "missing beliefs")
+    require(price["n_by_episode"] == {str(e): sum(len(paths[e, b]) for b in range(18))
+                                      for e in episodes}, "belief counts")
+    require(set(price["summary"]) == set(settings), "price summaries")
+    counts = {}
+    for setting in sorted(settings):
         choices = np.array([r["scores"][setting]["chosen"] for r in beliefs])
         require(choices.shape == (len(beliefs), len(price["rtol"]), 2), setting)
         switches = (choices[:, :, 0] != choices[:, :, 1]).astype(int)
+        stats = price["summary"][setting]
+        require(stats["n"] == len(beliefs) and stats["raw_switches"] == switches[:, 0].sum(), setting)
+        require(stats["switches_by_rtol"] == dict(zip(("0", "1e-6", "1e-4"), switches.sum(axis=0))),
+                setting)
+        require(stats["max_relative_score_gap"] ==
+                max(r["scores"][setting]["relative_gap"] for r in beliefs), setting)
+        counts[setting] = switches
+    return indexed, paths, diagnostics, counts
+
+
+def price_rows(data):
+    """Audit the two saved projections and emit only the primary comparisons."""
+    price, split = data["camera_price"], data["design"]["dev2"]
+    current, paths, diagnostics, counts = check_prices(price, split)
+    with gzip.open(HERE / "price_float32.json.gz", "rt") as stream:
+        sensitivity, paths32, diagnostics32, counts32 = check_prices(json.load(stream), split)
+    require(paths == paths32 and current.keys() == sensitivity.keys(), "same unpriced paths")
+    require(all(r["local"] == sensitivity[key]["local"] for key, r in current.items()),
+            "same local gains")
+    changes = sum(r["spectra"] != sensitivity[key]["spectra"] for key, r in current.items())
+    changed_scores = sum(r["scores"] != sensitivity[key]["scores"] for key, r in current.items())
+    require((changes, changed_scores) == (202, 41), "projection sensitivity")
+    common, first = zip(*diagnostics.values())
+    require(len(common) == 301 and min(common) > 0 and all(first), "first common maximizers")
+    multiple = sum(n > 1 for n in common)
+    require(multiple == 300, "multiple common maximizers")
+    visited = frontal = different = 0
+    for key, r in current.items():
+        scores = r["scores"]
+        # first=True above verifies both vectors and all tolerances, for
+        # both price settings, against the first maximizer of active terms.
+        probe = scores["registered_F0.0"]["chosen"][0][0]
+        selected = scores["registered_F0.2"]["chosen"][0][0]
+        e, b, prefix = key
+        require(selected == paths[e, b][len(prefix)], ("local successor", key))
+        was_visited = probe in {0, *prefix}
+        require((probe != selected) == was_visited, ("zero-local change", key))
+        different += probe != selected
+        visited += was_visited
+        frontal += probe == 0
+    require((different, visited, frontal) == (192, 192, 141), "zero-local choices")
+    require(all(not values.any() for values in counts.values()), "primary switches")
+    raw = {"registered_F0.2": 33, "registered_F0.0": 36,
+           "clip_endpoints_F0.2": 37, "clip_endpoints_F0.0": 37}
+    for setting, n in raw.items():
+        require(counts32[setting].sum(axis=0).tolist() == [n, 0, 0], ("sensitivity", setting))
+    common32 = sum(n > 0 for n, _ in diagnostics32.values())
+    require(common32 == 289, "sensitivity common maximizers")
+    print(f"Prices: all {len(common)} beliefs have a common maximum of both channels and local "
+          f"gain, {multiple} have multiple. All choices match the first common maximizer of "
+          f"their active terms. Zero local weight changes {different} selections, "
+          f"all to visited views, including {frontal} to view 0.")
+    print(f"Float32 projection sensitivity only: identical paths and local gains, "
+          f"{changes} changed spectra, {changed_scores} changed scores, "
+          f"{common32} common maxima. Registered switches with local weight 0.2 "
+          f"at the three tolerances: {counts32['registered_F0.2'].sum(axis=0).tolist()}.")
+    for setting, switches in counts.items():
         for j, rtol in enumerate(price["rtol"][1:], 1):
             row = contrast("price", "development", setting, "all", f"rtol={rtol:g}", "rtol=0",
                            "view_switch", switches[:, j], switches[:, 0], "pp")
-            row["n_seeds"] = len(episodes)
+            row["n_seeds"] = len(price["n_by_episode"])
             yield row
 
 
@@ -308,14 +453,29 @@ def compound_rows(data, fleet):
     require(sorted(design["seeds"]) == list(EPISODES), "compound episode IDs")
     require(tuple(data["arm_order"]) == ARMS, "compound arms")
     metrics = data["paired_metric_order"]
-    require(len(set(metrics)) == len(metrics) == 19, "compound metric count")
+    require(len(metrics) == 19 and set(metrics) == {
+        "throughput", "completed_items", "arrived_bays", "v_false", "v_count",
+        "physical_starts", "stale_executions", "stale_linked_events",
+        "all_collisions_instabilities", "revisions_per_episode", "net_updates",
+        "retrieval_pct", "v_false_pct", "stale_start_pct", "awar_pct",
+        "direct_revision_radius_pct", "cascaded_revision_radius_pct",
+        "direct_max_robots", "cascaded_revision_max_pct",
+    }, "compound metrics")
     pairs = (("unified", "baseline"), ("perc_only", "baseline"),
              ("unified", "perc_only"), ("lease_only", "baseline"),
              ("unified-perc_only", "lease_only-baseline"))
+    require(data["contrast_coefficients"] == {
+        "unified_minus_baseline": [-1, 0, 0, 1],
+        "perc_only_minus_baseline": [-1, 0, 1, 0],
+        "unified_minus_perc_only": [0, 0, -1, 1],
+        "lease_only_minus_baseline": [-1, 1, 0, 0],
+        "interaction": [1, -1, -1, 1],
+    }, "compound definitions")
     records = {}
     for r in data["episodes"]:
         sc, sensor, arm, ep = (r[k] for k in ("sc", "sensor", "arm", "ep"))
         key = sc, sensor, arm, ep
+        require(sc in FLEETS and sensor in CONDITIONS and arm in ARMS and ep in EPISODES, key)
         require(key not in records, key)
         for metric, num, den, scale in (
                 ("retrieval_pct", "completed_items", "arrived_bays", 100),
@@ -342,10 +502,39 @@ def compound_rows(data, fleet):
                       for arm in ARMS}
             by_arm["unified-perc_only"] = by_arm["unified"] - by_arm["perc_only"]
             by_arm["lease_only-baseline"] = by_arm["lease_only"] - by_arm["baseline"]
+            # Match the declared baseline, lease, perception, unified order
+            # before the 12-decimal rounding used to assign tied ranks.
+            interaction = (by_arm["baseline"] - by_arm["lease_only"]
+                           - by_arm["perc_only"] + by_arm["unified"])
             for lhs, rhs in pairs:
                 for j, metric in enumerate(metrics):
                     yield contrast("compound", sc, sensor, "all", lhs, rhs, metric,
-                                   by_arm[lhs][:, j], by_arm[rhs][:, j], unit(metric))
+                                   by_arm[lhs][:, j], by_arm[rhs][:, j], unit(metric),
+                                   interaction[:, j] if lhs == "unified-perc_only" else None)
+
+
+def check_compound(rows, data):
+    """Compare the independent episode audit to all 95 families in the release."""
+    seen = set()
+    for row in rows:
+        if row["study"] != "compound":
+            continue
+        name = ("interaction" if row["lhs"] == "unified-perc_only" else
+                f"{row['lhs']}_minus_{row['rhs']}")
+        key = row["scenario"], row["condition"], name, row["metric"]
+        require(key not in seen, key)
+        seen.add(key)
+        cell = data["cells"][row["scenario"]][row["condition"]]
+        ref = cell["contrasts"][name][row["metric"]]
+        require(row["holm_n"] == ref["family_n"] == 9, key)
+        require(row["positive"] + row["negative"] == ref["nonzero_pairs"], key)
+        for field in ("p_exact", "p_holm"):
+            require(row[field] == ref[field], (key, field))
+        for field, value in (("delta", ref["mean"]), ("ci95_low", ref["ci95"][0]),
+                             ("ci95_high", ref["ci95"][1])):
+            require(math.isclose(row[field], value, rel_tol=1e-12, abs_tol=1e-12), (key, field))
+    require(len(seen) == data["audit"]["tests"] == 855, "compound audit")
+    require(data["audit"]["holm_families"] == 95, "compound families")
 
 
 def render(rows):
@@ -371,11 +560,15 @@ def main():
     mode.add_argument("--check", action="store_true", help="verify the CSV without writing (default)")
     args = parser.parse_args()
     fleet = read("fleet_async_scaling.json")
+    compound = read("compound_stress_3fleet.json")
     rows = list(bay_rows(read("single_bay_metrology.json")))
     rows.extend(price_rows(fleet))
     rows.extend(fleet_rows(fleet))
-    rows.extend(compound_rows(read("compound_stress_3fleet.json"), fleet))
+    rows.extend(compound_rows(compound, fleet))
     holm(rows)
+    check_compound(rows, compound)
+    print(f"Verified {len(fleet['camera_price']['beliefs'])} price prefixes "
+          "and all 855 compound contrasts.")
     output = render(rows)
     if args.write:
         CSV.write_bytes(output)

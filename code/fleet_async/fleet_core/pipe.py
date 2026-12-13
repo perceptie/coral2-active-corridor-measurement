@@ -13,6 +13,17 @@ def want(node,available):
     k=2 if node.cert else 1 if node.closed else 0
     return k if available[k] else -1
 
+def _probability(node):
+    from decimal import Decimal, localcontext
+    # Keep the fitted features and weights. Evaluate noninteger functions and
+    # the short dot product in one specified precision before conversion.
+    with localcontext() as ctx:
+        ctx.prec = 55
+        features = [Decimal.from_float(float(v)) for v in predictors(node)]
+        features[2] = Decimal(1 + int(node.min_unknown)).ln() / 6
+        score = sum(x * Decimal.from_float(float(w)) for x, w in zip(features, COEF))
+        return float(1 / (1 + (-score).exp()))
+
 class Engine(PhysicalEnv):
     def reset(self,*,seed,options=None):
         self.kind=['']*self.n
@@ -32,7 +43,7 @@ class Engine(PhysicalEnv):
         n=self.bays[m].node
         self.stage[m]=want(n,self.actions_available[m])
         t=time.perf_counter_ns();self.hp[m]=coded(n);self.posterior_ms+=(time.perf_counter_ns()-t)*1e-6
-        self.prob[m]=1. if n.closed else 0. if n.cert else 1/(1+np.exp(-np.dot(predictors(n),COEF)))
+        self.prob[m]=1. if n.closed else 0. if n.cert else _probability(n)
     def _archive(self,m):
         self.stage[m]=-1
         super()._archive(m)

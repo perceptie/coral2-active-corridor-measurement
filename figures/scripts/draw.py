@@ -56,7 +56,7 @@ def plates():
     txt(fig,.115,.504,'Depth (0.20–0.75 m)',7.5)
     txt(fig,.115,.081,'Observed labels',7.5)
     for k,offset,tag,scene,color,decision,detail in [
-        ('V',.46,'V     Three clear','visible',green,'Grasp at view 4','35 blocked, 6 unresolved\nNo push required'),
+        ('V',.46,'V     Three certified','visible',green,'Grasp at view 4','35 blocked, 6 unresolved\nNo push required'),
         ('B-1',.04,'B-1    Path 3 blocked, 43 and 45 unknown','obstructed',red,'Look again','All 44 blocked at view 5\nPush, then grasp at view 9')]:
         image_pair(frame(k,4),.25,offset+.11,.116,.225)
         txt(fig,.368,offset+.069,tag,7.5,color,True)
@@ -65,9 +65,18 @@ def plates():
         txt(fig,.872,offset+.159,detail,8.1)
     save(fig,'fig1_pair')
     fig=sheet(72)
-    for j,(m,n,lab,sub) in enumerate([(2,'first','a   Push the prerequisite','32 of 32 blocked'),
-        (3,'second','b   Rebind the blocker','30 of 30 unresolved'),(4,'measure','c   Measure again','32 of 32 unresolved'),
-        (6,'grasp','d   Grasp on path 14','9 of 32 certified')]):
+    chain=tr['B-2']
+    steps=chain['steps']
+    assert chain['seed']==2600002 and chain['clears']==2 and chain['views']==6
+    assert [x['last_view'] for x in steps if x['action']['action']=='clear']==[2,3]
+    assert steps[3]['reason']=='verified_dependency' and steps[1]['illustrative_blocked_sweep']['corridor']==10
+    path=steps[-1]['action']['corridor']
+    for j,(m,n,lab,field) in enumerate([(2,'first','a   Push the prerequisite','blocked'),
+        (3,'second','b   Rebind the blocker','ambiguous'),(4,'measure','c   Measure again','ambiguous'),
+        (6,'grasp',f'd   Grasp on path {path}','certified')]):
+        record=frame('B-2',m)
+        word='unresolved' if field=='ambiguous' else field
+        sub=f"{len(record[field])} of {len(record['valid'])} {word}"
         x=j*.25
         txt(fig,x+.125,.948,lab,8.8,b=True)
         picture(fig,x+.002,.438,.246,.48,render(n))
@@ -180,11 +189,10 @@ def compound():
                 y=list(map(val,names))
                 ax.plot([0,1],y,sty,ms=4.3,lw=1.2,c=co)
                 for k,num in enumerate(y):
-                    if j and num==0:continue
+                    if j and k==1 and num==0:continue
                     ax.text(k+(-.076 if k==0 else .076),num,f'{num:.2f}' if j==0 else str(num),
                             ha='right' if k==0 else 'left',va='center',color=co,fontsize=8.1)
             if j:ax.text(1.08,0,'0',va='center',color=ink)
-            if j==2 and i:ax.text(-.076,0,'0',ha='right',va='center',color=red)
             ax.set_xticks([0,1],['No lease','Lease'])
             ax.set_xlim(-.54,1.47);ax.set_ylim([0,-10,-4][j],[13,140,40][j])
             ax.set_yticks([]); ax.spines[['left','bottom']].set_visible(False)

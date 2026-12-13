@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "reference": "Linux x86-64 Python 3.12.3, NumPy 1.26.4",
+  "comparison": "macOS arm64 Python 3.11.16, NumPy 1.26.4",
+  "scope": "Raw episode fields with single-bay wall clocks excluded. Trace digests use unannotated online files.",
+  "fleet_sample": {
+    "non_timing_fields": 126,
+    "runs": 6,
+    "matches": 6
+  },
+  "price": {
+    "beliefs": 301,
+    "sha256": "625cc36c9488331d3fbdff85c291c868f3c7bd266c13c7a7d5200ee01d6c49b1"
+  },
+  "bay": {
+    "pairs": 37320,
+    "keys": [
+      "stage",
+      "seed",
+      "regime",
+      "sensor",
+      "method",
+      "protocol"
+    ],
+    "matches": 37319,
+    "changes": {
+      "[\"held\",1900075,\"B\",\"pixel_flip_15pct\",\"filter\",\"B\"]": {
+        "disturbance": [
+          4.398822485870022,
+          4.398822485870021
+        ]
+      }
+    },
+    "excluded": [
+      "planner_ms",
+      "policy_ms",
+      "dep_search_ms"
+    ],
+    "changed_fields": {
+      "disturbance": 1
+    },
+    "linux": {
+      "records": 37320,
+      "digest": "f78e6d601aa17bb04d679bc329735f300530cf44facb6fabc728335d05bd6abe",
+      "traces": 260,
+      "trace_digest": "3dac6696fba34df8a097fa6c22d9eb7ccc64e7498ebc4a93130b69145c8b1baa"
+    },
+    "macos": {
+      "records": 37320,
+      "digest": "841d537b90ceef22972dc89635635f072166ab0e2bdc0c51c5a996942325ec49",
+      "traces": 260,
+      "trace_digest": "3dac6696fba34df8a097fa6c22d9eb7ccc64e7498ebc4a93130b69145c8b1baa"
+    }
+  },
+  "compound": {
+    "pairs": 1800,
+    "keys": [
+      "sc",
+      "ep",
+      "sensor",
+      "arm"
+    ],
+    "matches": 1800,
+    "changes": {},
+    "excluded": [],
+    "changed_fields": {},
+    "linux": {
+      "records": 1800,
+      "digest": "554c4a26c11532917a6f64cf7ab3da7893d2a0a957d98581381759dfa578b177"
+    },
+    "macos": {
+      "records": 1800,
+      "digest": "554c4a26c11532917a6f64cf7ab3da7893d2a0a957d98581381759dfa578b177"
+    }
+  }
+}

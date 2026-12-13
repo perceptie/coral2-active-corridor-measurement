@@ -27,7 +27,7 @@ class CameraPose:
 
     @property
     def focal(self):
-        return .5*self.width/math.tan(math.radians(self.hfov/2))
+        return .5*self.width/_tan64(math.radians(self.hfov/2))
 
 @lru_cache(maxsize=256)
 def camera(view, height=48, width=64, hfov=57.):
@@ -203,3 +203,18 @@ def frontal_visibility(scene,cfg=SimConfig(noise_scale=0)):
     full = render(scene,0,cfg)[1]
     isolated = render(Scene(scene.target,[]),0,cfg)[1]
     return np.count_nonzero(full==TARGET)/max(1,np.count_nonzero(isolated==TARGET))
+
+@lru_cache(maxsize=256)
+def _tan64(value):
+    from decimal import Decimal,localcontext
+    with localcontext() as context:
+        context.prec=80
+        x=Decimal.from_float(value)
+        s=a=x
+        c=b=Decimal(1)
+        for i in range(1,36):
+            a*=-x*x/(2*i*(2*i+1))
+            b*=-x*x/((2*i-1)*2*i)
+            s+=a
+            c+=b
+        return float(s/c)

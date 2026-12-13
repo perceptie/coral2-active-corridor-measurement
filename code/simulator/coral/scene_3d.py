@@ -6,6 +6,16 @@ import numpy as np
 
 from .config import HIGH, LOW, WALL_THICKNESS
 
+def _project(axes, vector):
+    # Materialize the two products before the addition on every architecture.
+    products = axes * vector
+    return products[:, 0] + products[:, 1]
+
+def _support(axes, body_axes, body):
+    products = axes[:, None, :] * body_axes[None, :, :]
+    overlap = abs(products[:, :, 0] + products[:, :, 1])
+    return _project(overlap, [body.hx, body.hy])
+
 @dataclass
 class Body:
     """Upright cylinder or unrotated box. hx/hy are footprint half extents."""
@@ -26,7 +36,7 @@ class Body:
     def half_bounds(self):
         if self.kind=="cylinder" or self.yaw==0.:
             return np.array([self.hx,self.hy])
-        return abs(self.axes()).T@np.array([self.hx,self.hy])
+        return _project(abs(self.axes()).T, [self.hx, self.hy])
 
     @property
     def center(self):
@@ -65,28 +75,28 @@ def contact(a, b):
     if a.kind == b.kind == "box":
         axes_a,axes_b = a.axes(),b.axes()
         axes = np.vstack((axes_a,axes_b))
-        offset = axes@delta
-        overlap = (abs(axes@axes_a.T)@[a.hx,a.hy]+abs(axes@axes_b.T)@[b.hx,b.hy]-abs(offset))
+        offset = _project(axes, delta)
+        overlap = (_support(axes, axes_a, a) + _support(axes, axes_b, b)-abs(offset))
         axis = int(np.argmin(overlap))
         return overlap[axis],axes[axis]*(1 if offset[axis]>=0 else -1)
     if a.kind == b.kind == "cylinder":
-        dist = np.hypot(*delta)
+        dist = math.hypot(*delta)
         return a.hx+b.hx-dist, delta/dist if dist else np.array([1., 0.])
     if b.kind == "box":
         depth, normal = contact(b, a)
         return depth, -normal
     half = np.array([a.hx, a.hy])
     axes = a.axes()
-    delta = axes@delta
+    delta = _project(axes, delta)
     outside = delta - np.clip(delta, -half, half)
-    distance = np.hypot(*outside)
+    distance = math.hypot(*outside)
     if distance > 1e-12:
-        return b.hx-distance, axes.T@outside/distance
+        return b.hx-distance, _project(axes.T, outside)/distance
     gaps = half-abs(delta)
     axis = int(np.argmin(gaps))
     normal = np.zeros(2)
     normal[axis] = 1 if delta[axis] >= 0 else -1
-    return b.hx+gaps[axis], axes.T@normal
+    return b.hx+gaps[axis], _project(axes.T, normal)
 
 def valid(scene, tolerance=1e-9):
     bodies = [scene.target, *scene.clutter]

@@ -1,91 +1,47 @@
-# Running the simulators
+# From a saved decision to a new simulation
 
-[smoke_runtime.py](../smoke_runtime.py) runs a bounded CPU sample from the repository root. It tests online control, physical execution and scheduling. [verify_artifact.py](../verify_artifact.py) checks the archived artifact separately.
+The reference estimates in experiment release 3.0.0 come from a new Linux x86-64 CPU evaluation. The policy name remains CORAL-2.0. The [prior artifact](https://github.com/perceptie/coral2-active-corridor-measurement/tree/15e3d5048900e287484a5c696d72084277d010df) retains the previous controller arithmetic, data and charts. Keep a single release together when comparing outcomes.
 
-## Setup
+## Three checks with different questions
 
-Use a POSIX system with CPython 3.11 or 3.12. The single-bay check needs only NumPy. For the fleet and compound checks, install the three runtime dependencies and have a C++17 compiler on `PATH`.
+From a fresh checkout, use CPython 3.11 or 3.12 and a C++17 compiler accessible as `c++`. Run the commands at the repository root. Keep Python assertions enabled.
 
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install numpy==1.26.4 torch==2.6.0 pulp==3.3.2
-python smoke_runtime.py
-```
-
-[requirements.txt](../requirements.txt) also lists the archive and plotting dependencies. Use NumPy 1.26.4 for the frozen scene digests. The smoke script compiles the original rectangular assignment solver in a temporary copy using `c++` or the executable named by `CXX`. Fleet matching requires that library. There is no automatic SciPy substitution. For direct imports outside the smoke script, build it once from the repository root.
-
-```bash
-c++ -std=c++17 -O3 -fPIC -shared code/fleet_async/fleet_core/assignment.cpp \
-  -o code/fleet_async/fleet_core/libassign.so
-```
-
-## Scope and exit status
-
-Choose one suite or omit `--suite` to run all three.
-
-```bash
-python smoke_runtime.py --suite single-bay
-python smoke_runtime.py --suite fleet
-python smoke_runtime.py --suite compound
+```sh
+python -m pip install -r requirements.txt
+python verify_artifact.py
 python smoke_runtime.py --strict
+python supplementary/run_matrix.py --preflight
 ```
 
-The script runs separate Python processes with single-threaded numerical libraries and CPU inference. It discards generated scenes, results and the compiled library when it exits. It requires the released code, data and checkpoints. It does not train models or run the complete benchmark.
+1. The artifact check verifies the files, recomputes summaries and paired comparisons, and runs five mathematical checks. It needs only NumPy and SymPy.
+2. The [controller test](../smoke_runtime.py) builds the assignment solver in temporary storage. It checks four online trajectories and their index entries, two fixed-action chain replays, six fleet runs and the 36 factorial records at one seed. A mismatch in the sampled non-timing outputs fails strict mode. A replay using saved commands checks that the simulator can follow them. A fresh run must select its own actions.
+3. The [preflight](run_matrix.py) exercises simulation inputs, a small sample and native compilation in an isolated directory. It does not check all reported estimates.
 
-| Suite | Fresh execution | Historical comparison |
-| --- | --- | --- |
-| Single bay | [evaluate.episode](../code/perception_clearing/evaluate.py) generates the scenes and renders new observations. The Full policy chooses actions in the matched V and B-1 cases at seed 1900009 and the B-2 chain at seed 2600000. | Compare the initial geometry, first-frame digest and SHA-256 of the complete online trace before rendering annotations against [exact trajectories](../data/exact_trajectories.json). A separate B-2 check applies the eight archived commands to fresh physics and checks frames, camera view IDs, responses and scene states. |
-| Fleet | At seed 8000000 on SA-Het/Balanced/batch with 9 robots and 18 bays, run [sync.pipeline and sync.baseline](../code/fleet_async/sync.py) with PipeMatch, HybMatch, CORAL-v1 and HeteroMRTA-RL. Run [radio_episode](../code/fleet_async/radio_audit.py) for Balanced and Naive-Async with 3 s delay and 15% drops. | Verify eleven checkpoint hashes before loading. Learned runs use training seed 101. Compare retrieved and arrived counts, throughput, AWAR, revisions, decisions and makespan with the first weight and first held-out episode of [the fleet data](../data/fleet_async_scaling.json). Host timing is excluded. |
-| Compound | [matrix.episode](../code/compound_stress/matrix.py) runs one complete seed, 8000000, across three fleet scenarios, three sensor/network conditions and four controller arms. | Match all 36 rows by scenario, condition and arm to [the compound data](../data/compound_stress_3fleet.json). Report full-row and completed-item agreement separately. |
+## Rebuild the full experiment
 
-The default command checks execution and invariants. It fails on a missing dependency, invalid input, failed assertion or incomplete run. It prints differences from the archived outcomes even when the execution checks pass. **Use `--strict` for an archive agreement gate.** It additionally returns exit code 1 if any selected online digest, fleet comparison or compound row differs.
+Use Linux with enough CPU time and an unused output directory. The default configuration uses 56 logical CPUs. The reference host was a Xeon Platinum 8280L with Python 3.12.3, NumPy 1.26.4, Torch 2.6.0+cu124 (CPU execution), PuLP 3.3.2 and GCC 13.3.0. It used one thread per numerical library, hash seed zero and the SkylakeX OpenBLAS kernel. Only select this kernel on a compatible host.
 
-## Observed portability limits
-
-A local macOS arm64 check with CPython 3.11.16 and the versions above reproduced the two online digests at 1900009. For B-2 the initial observation matched. The controller selected view 12 first and eventually aborted after four clears. The archived Linux x86-64 run selected view 7 and retrieved after two clears. Applying the archived commands reproduced the recorded physical outcome, which tests execution under a fixed sequence. The autonomous run still differed.
-
-On that same local run, one of six fleet samples agreed on all seven compared metrics. One of 36 compound rows matched in full and 15 of 36 matched on completed items. Both the frozen source and this distribution produced the same sampled non-timing outputs on that host. The cause of the difference from the historical run has not been isolated. The smoke sample cannot establish aggregate performance or cross-platform identity.
-
-### Where the first B-2 decision diverged
-
-At seed 2600000, all 17 recorded fields of the initial online frame agreed with the archived trace, including the anchor and the certified, blocked and ambiguous corridor sets. The earliest recorded difference was the first observation command, before any push. Both CPython 3.11.16 and 3.12.14 on arm64 with NumPy 1.26.4 produced the same scores and online digest for this case.
-
-The [view score calculation](../code/simulator/coral/corridor_belief.py) uses a float32 matrix product. The [selection rule](../code/simulator/experiments/layer1_baselines.py) takes exact maxima in the first column and breaks ties with the second. Locally, views 1, 2, 3, 7, 11 and 12 had identical contributions at all 172 nonzero positions in the first column and tied at 37.61307144165039. The second column favored view 12 over view 7 by 92 (2285.819091796875 versus 2193.819091796875).
-
-Recomputing just that product with the same local operands using macOS OpenBLAS on arm64 and translated x86-64, and Accelerate on arm64, changed some low-order digits but left view 12 first. These tests did not reproduce the original Linux numerical environment. Its trace records the selected view and omits the score operands and candidate table, so the cause of the historical difference remains unresolved. This test cannot explain fleet differences.
-
-To inspect the first decision on another host, run this Python snippet from the repository root. It captures the original score table at function return. View 0 is the initial observation and is excluded from the printed ranking.
-
-```python
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path("code/perception_clearing").resolve()))
-import evaluate as ev
-from coral.corridor_belief import CorridorBelief
-
-def capture(frame, event, value):
-    if event == "return" and frame.f_code is CorridorBelief.view_gains.__code__:
-        sys.setprofile(None)
-        first.append(value.copy())
-
-seed = 2600000
-scene, sku, regime = ev.load_scene("chain", seed)
-first = []
-with ev.shape_physics():
-    sys.setprofile(capture)
-    try:
-        row, trace = ev.episode("chain", scene, sku, regime, seed, "nominal", "full", "B", {}, True)
-    finally:
-        sys.setprofile(None)
-scores = first[0]
-for i in sorted(range(1, len(scores)), key=lambda j: (-scores[j, 0], -scores[j, 1], j)):
-    print(i, float(scores[i, 0]), float(scores[i, 1]))
-print(trace["steps"][0]["action"], row["online_sha256"])
+```sh
+python supplementary/run_matrix.py --run ../coral-run --skylakex
+python supplementary/platform_check.py ../coral-run
 ```
 
-## Inputs and batch scripts
+For native CPU selection omit `--skylakex`. For example, a smaller allocation can use `--sync-workers 4 --early-workers 1 --bay-workers 3 --compound-workers 8`. The compound pool reuses the last CPU allocation. Reducing the allocation changes timing conditions. Use a fresh directory for each campaign.
 
-The reduced [configuration](../code/perception_clearing/frozen_config.json) holds the selected alarm thresholds and baseline settings. Its digest covers this public subset. The [scene index](../code/perception_clearing/scene_index.json) retains the shape, evaluation stratum and geometry hash for 150 unfiltered and 60 chained scenes. The scene generators reconstruct the geometry from the seed. The online policy receives observations, while the evaluator checks geometry.
+The launcher writes the execution configuration, copied code, raw outputs and a separate results tree. It uses the same experiment entry points as the reference campaign. The distributed wrapper consolidates the separate launch and aggregation steps used for that campaign. Its preflight was run separately. The full reference campaign used the following sequence.
 
-The batch programs assume their original intermediate files. For example, `trajectories.py` and `replay_check.py` select and verify episodes from generated rows and online logs. Fleet aggregation also needs historical solver rollouts in `code/fleet_async/historical_inputs/`. Those intermediate files and solver rollouts are outside the public smoke test and are not bundled. The released radio already includes its probes. `instrument.py` is only for comparing a separately supplied uninstrumented source. The archived single-bay aggregator checks for the historical Torch 2.6.0+cu124 build. Its batch environment differs from the CPU sample. The per-study verify scripts expect original summary files outside this release. Compound aggregation also consumes fleet batch output. Use the two top-level verification and smoke commands above for the public package. The full batch and timing protocols have not been rerun here.
+* Run 46 workers for the synchronous fleet and two for the radio queue, then add the 46 workers to the remaining radio jobs. Check 700 shard pairs, 4,000 update logs, 150 clock traces and 11 model files. The unmodified-clock diagnostic stops at 20,000 decisions. Its 24 censored prefixes are excluded from endpoint throughput. A separate one-millisecond floor applies only to labelled controls. Host times measure individual scheduler calls under concurrent load. Re-execution does not reproduce those durations.
+* In parallel, use eight workers for the five single-bay cohorts and then 420 probe jobs. Run the four-arm matrix on the same eight CPUs. Compare 300 nominal baseline and lease-only rows to the fleet study. Keep the other 1,500 factorial rows in their assigned cells. The same 50 seeds recur across all nine cells.
+* Replay the selected shelf traces twice, aggregate the complete records and audit the published numbers. The three datasets total 59,170 executions. The 301 local observation prefixes are a separate development diagnostic. The retained solver summary is an explicitly labelled historical reference, outside these totals. The policies use existing checkpoints and fixed parameters. There is no training step.
+
+Raw per-run logs stay with the run directory. The distributed [data](../data/) contain the episode arrays and selected trajectories. [Projection files](REPRODUCIBILITY.md) retain individual calls and measurement inputs needed to check the paper. Simulation and analysis modules have separate provenance. The factorial run imported the earlier fleet design module through the radio harness. That module's optional stopping-policy and price diagnostic functions do not run in the factorial study. Its original hash is in the recorded runtime design. The released version of the module includes a new price diagnostic and its audit.
+
+## Why precision matters
+
+A view can tie another view on the primary score and have a different secondary gain. Changing the final bit of the primary score can therefore change the sequence of images. The reference code specifies reduction order and precision for candidate gains, lookup tables, projection arithmetic, camera focal length, survival and the fitted posterior. The [successful chain](../figures/fig5_remeasure.pdf) is seed 2600002. The previous illustration, 2600000, now selects camera 12 first and aborts after four clearing attempts. Both outcomes are in the [trace file](../data/exact_trajectories.json).
+
+For the separate swap test, the two channels use an ordered binary64 projection rounded to binary32, then two individually rounded products and their sum. [The audit](audit_pairs.py) also uses the [single-precision sensitivity file](price_float32.json.gz). Unpriced local trajectories and candidate local gains agree across these two calculations. At coverage weight 0.2 the earlier calculation switches 33 choices and the ordered calculation switches none. No change in choice survives a relative tolerance of 1e-6. The stored channel vectors provide a direct check of the common-maximum condition. This intervention never supplies observations to the runtime policy.
+
+## Comparing machines
+
+[platform_check.py](platform_check.py) hashes the keyed raw records of a fresh run. Its reference is Linux. It excludes three wall-time arrays from the single-bay comparison. It also checks the 260 original online recordings separately. Post-run geometric display annotations are outside those digests. The two [recorded comparisons](platforms.json) document the observed limits. All 260 raw traces, all 1,800 four-arm rows and 37,319 of 37,320 non-timing single-bay rows agreed. One wall clamp at the 28th substep of the third push in blocked scene 1900075 (Filter, 15% flips) differed by one unit in the last place. The two cosine implementations disagreed in the final bit at yaw 0.3999141225795213. Replacing that value in an isolated diagnostic reproduced the Linux disturbance total. All actions and the final abort agreed. Consequently the strict full single-bay hash on that Mac **fails** the Linux check, even though the smaller controller sample passes. A digest difference is an error in strict comparison even if retrieval agrees. The fleet comparison on macOS used the controller sample. The full fleet, timing, and measurement probe campaigns were run on Linux.

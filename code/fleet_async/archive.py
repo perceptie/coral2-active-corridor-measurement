@@ -1,15 +1,78 @@
-"""Read original CBC windows and check common baseline physical metrics without mixing timings."""
-from collections import Counter,defaultdict
-import numpy as np
+"""Provenance of historical references. No historical row enters a fresh estimate."""
+import argparse
+from collections import Counter
+import hashlib
 import json
 from pathlib import Path
-BASE=Path(__file__).resolve().parent/'historical_inputs'
-def load_archive():
-    if not BASE.is_dir():
-        raise FileNotFoundError("Full aggregation requires historical solver rollouts. See supplementary/RUNTIME.md")
-    main=json.loads((BASE/'layer2_main_results.json').read_text())['rollouts']
-    scale=json.loads((BASE/'layer2_scalability_generalization.json').read_text())['scalability']['rollouts']
-    return main,scale
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent
+FLEET = ROOT.parents[1] / 'data/fleet_async_scaling.json'
+# SHA-256 of the canonical mip_oracle object in the 15e3d50 public artifact.
+MIP_SHA = '3465199583f834649ab4b1d85e16beea1b10552460348227bb279a3b598268c9'
+HISTORY = {
+    'historical_rule.json': '86ddbcfe18278e940237a167752e9b94c04f8a2d5faf82640aa56a29fe816120',
+    'parity.json': '8dd61adc558c3792ea9eafa5eae0c44a4fb6b2efedf4ddcfdddab221db91f7f1',
+}
+SOLVER_INPUTS = {
+    'layer2_main_results.json': 'a29cd79dac85db844c788740d1f390c8ea2d34bb88e4eb7b873b8dac67b8f14c',
+    'layer2_scalability_generalization.json': 'f2a1734a43af8f8128380ec0bfd60d65a09f984f192a35b0de2a5d5b7e1b5686',
+}
+
+
+def pinned(path, digest):
+    content = path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != digest:
+        raise ValueError(f'Historical input checksum mismatch for {path.name}')
+    return json.loads(content)
+
+
+def validate_oracle(summary):
+    packed = json.dumps(summary, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    if hashlib.sha256(packed.encode()).hexdigest() != MIP_SHA:
+        raise ValueError('MIP reference differs from the archived Phase-1 summary')
+    return summary
+
+
+def reference():
+    """Only the already published, independently pinned MIP table is imported."""
+    return validate_oracle(json.loads(FLEET.read_bytes())['mip_oracle'])
+
+
+def historical_comparison():
+    replay = pinned(ROOT/'parity.json', HISTORY['parity.json'])
+    assert len(replay['phase1_cpu']) == 6 and len(replay['radio']) == 5
+    assert all(not rec['disagreements'] for k in ('phase1_cpu', 'radio') for rec in replay[k])
+    return dict(role='Historical controls only. No new MIP solve or historical policy replay. '
+                     'Neither the solver windows nor the old parity probes enter current estimates.',
+                mip_source='15e3d50 data/fleet_async_scaling.json#mip_oracle',
+                mip_sha256=MIP_SHA, original_cpu_replay=replay)
+
+
+def threshold_comparison(records):
+    """Compare actual (weight, episode) sets without treating equality as a requirement."""
+    old = pinned(ROOT/'historical_rule.json', HISTORY['historical_rule.json'])
+    original = {(202, ep) for ep in old['archived_censored']}
+    over = {(202, int(ep)) for ep in old['archived_complete_above_limit']}
+    assert not original & over and all(n > 20000 for n in old['archived_complete_above_limit'].values())
+    historical = original | over
+    current = {(r['train_seed'], r['ep']) for r in records if r['censored']}
+    return dict(**old, archived_train_seed=202, key_order=['train_seed', 'ep'],
+                same_episode_set_at_uniform_cutoff=current == historical,
+                only_historical=[list(k) for k in sorted(historical-current)],
+                only_current=[list(k) for k in sorted(current-historical)],
+                role='Historical stopping rule only. The old archived censored and above-limit '
+                     'episodes form a reference set at 20,000 calls. Different controller versions '
+                     'can also change this set. No historical outcomes are used for current estimates.')
+
+
+def load_archive(directory):
+    """Optional audit for custodians of the original solver logs."""
+    first, second = [pinned(directory/name, digest) for name, digest in SOLVER_INPUTS.items()]
+    return first['rollouts'], second['scalability']['rollouts']
+
+
 def oracle(main,scale):
     unique={}; total=0
     for r in main+scale:
@@ -32,27 +95,17 @@ def oracle(main,scale):
         return out
     summary=summarize(list(unique.values()))
     assert summary['episodes']==600 and total==650 and summary['windows']==780
-    return dict(source='Archived baseline MIP-Oracle only. Privileged 15 s/window CBC model with physical replay. Retain failures and incumbents. Deduplicate by (scenario, episode_seed) after equality check. No fresh solver or hardware estimates.',input_rows=total,duplicates=total-len(unique),pooled=summary,main=summarize([r for r in main if r['method']=='MIP-Oracle']),scalability=summarize([r for r in scale if r['method']=='MIP-Oracle']),by_scenario=group(list(unique.values())))
-def parity(t,main,scale):
-    out={};names={'Rule-Corridor+Greedy':'Rule','CORAL-MARL':'CORAL-v1','HeteroMRTA-RL':'HeteroMRTA-RL'}
-    for sec,rows in [('main',main),('scale',scale)]:
-        counts=Counter();bad=Counter();examples=[]
-        for r in rows:
-            if r['training_regime']!='Combined' or r['method'] not in names:continue
-            name=names[r['method']]
-            team,mix,size,mode,*_=r['scenario'].split('_')
-            if sec=='scale' and name!='CORAL-v1':continue
-            cell=size if sec=='scale' else '/'.join([team,mix,mode])
-            data=t[sec][cell][name]
-            w=(r['training_seed'] or 0)//101
-            j=max(0,w-1);ep=r['episode_seed']-8000000
-            counts[name]+=1
-            for k in ['retrieved','arrived','makespan','throughput','awar','revisions_per_episode','decisions']:
-                got=data[k][j,ep]
-                if abs(got-r[k])>1e-9:
-                    bad[(name,k)]+=1
-                    if len(examples)<6:examples.append(dict(episode=r['episode_seed'],train_seed=w*101,scenario=cell,method=name,key=k,fresh=got,archive=r[k]))
-        out[sec]=dict(compared_rows=dict(counts),mismatched_fields={f'{a}/{b}':v for (a,b),v in bad.items()},examples=examples)
-    return out
-if __name__=='__main__':
-    print(oracle(*load_archive())['pooled'])
+    return dict(source='Archived Phase-1 MIP-Oracle only. Privileged 15 s/window CBC model with physical replay. Retain failures and incumbents. Deduplicate by (scenario, episode_seed) after equality check. No fresh solver or hardware estimates.',input_rows=total,duplicates=total-len(unique),pooled=summary,main=summarize([r for r in main if r['method']=='MIP-Oracle']),scalability=summarize([r for r in scale if r['method']=='MIP-Oracle']),by_scenario=group(list(unique.values())))
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        raise RuntimeError('Run with Python assertions enabled')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--solver-dir', type=Path, help='Optional directory of original Phase-1 solver logs')
+    args = parser.parse_args()
+    ref = reference()
+    if args.solver_dir:
+        assert validate_oracle(oracle(*load_archive(args.solver_dir))) == ref
+        print('Historical solver logs reproduce the deduplicated MIP table')
+    print(historical_comparison()['role'], ref['pooled'])

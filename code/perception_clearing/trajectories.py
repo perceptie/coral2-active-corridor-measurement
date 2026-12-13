@@ -1,11 +1,30 @@
 """Export actual recorded choices with metric annotations and bitwise replay checks."""
 import sys
+import math
 from evaluate import *
 from coral.scene_3d import WALLS, Body, Scene
 from coral.config import LOW,HIGH,WALL_THICKNESS,LIFT
 from coral.raycast_sensor import camera
 
-def read(p):return json.loads(p.read_bytes())
+if not __debug__:
+    raise RuntimeError('Run without -O to enforce the experiment checks')
+
+TRACE=OUT/'exact_trajectories.json'
+PAIR_SENSOR='structured_patch_5x5'
+FAILURE_SEED=2600000
+
+def finite_number(value):
+    x=float(value)
+    if not math.isfinite(x):raise ValueError(f'Non-finite JSON value: {value}')
+    return x
+
+def read(p):
+    return json.loads(p.read_bytes(),parse_constant=finite_number,parse_float=finite_number)
+
+def camera_record(view):
+    p=camera(view)
+    return dict(**asdict(p),pos=p.origin,lookat=p.look_at,fov=p.hfov,
+                focal_px=p.focal,right_up_forward=p.basis)
 
 def decode(d):
     return Scene(Body(**d['target']),[Body(**b) for b in d['clutter']],d['regime'],d['retrieved'])
@@ -72,19 +91,27 @@ def sweep(scene,anchor,i):
                 any_collision=hit[i],capture=physics._capture(scene,x,y)[i],
                 feasible=physics.feasible_corridors(scene,anchor)[i])
 
-def annotate(trace,preferred):
+def annotate(trace,preferred,row):
+    assert trace['final_status']==row['status']==trace['steps'][-1]['status']
+    assert trace['views']==row['views'] and trace['clears']==row['clears']
+    assert trace['verified_second_strokes']==row['second_steps']
+    assert trace['frame0_sha256']==row['frame0_sha256']
+    for field in ('seed','stage','regime','method','sensor','protocol','sku'):
+        assert trace[field]==row[field],field
     scene=decode(trace['initial'])
     trace['initial_bodies']=world(scene)
     trace['recorded_online_sha256']=sha(pack({k:v for k,v in trace.items() if k!='initial_bodies'}))
     last=None
+    trace['camera_ids']=[]
     for j,e in enumerate(trace['steps']):
         e['step']=j
         if e['frame'] is not None:
             last=e['frame']
             p=last['camera']
-            q=camera(p['view'])
-            p.update(pos=p['origin'],lookat=p['look_at'],fov=p['hfov'],focal_px=q.focal,
-                     right_up_forward=q.basis)
+            assert pack(p)==pack(asdict(camera(p['view'])))
+            trace['camera_ids'].append(p['view'])
+            assert last['view']==len(trace['camera_ids'])
+            p.update(camera_record(p['view']))
         e['last_view']=last['view']
         kind=e['action']['action']
         current=decode(e['scene_before'])
@@ -108,40 +135,70 @@ def annotate(trace,preferred):
             i=e['action']['corridor']
             e['commanded_grasp_sweep']=sweep(current,anchor,i)
             assert i in last['certified'] and bool(e['commanded_grasp_sweep']['feasible'])==e['info']['success']
-    assert trace['steps'][-1]['info']['success']
+    assert len(trace['camera_ids'])==row['views'] and trace['camera_ids'][0]==0
+    pushes=[e for e in trace['steps'] if 'push' in e]
+    assert len(pushes)==row['clears']
+    assert [e['info']['contact'] for e in pushes]==row['contacts']
+    assert [e['reason'] for e in pushes]==row['clear_reasons']
+    end=trace['steps'][-1]
+    if row['seed']==FAILURE_SEED:
+        assert not row['success'] and end['status']=='aborted' and end['action']['action']=='abort'
+        assert not end['scene_after']['retrieved']
+    else:
+        assert row['success'] and end['info']['success'] and end['scene_after']['retrieved']
     return trace
 
 def selection():
     def get(stage,seed,reg):
         r=read(OUT/'rows'/f'{stage}_{seed}_{reg}.json')
-        return {x['method']:x for x in r if x['sensor']==('nominal' if stage=='chain' else 'structured_patch_5x5')}
+        sensor='nominal' if stage=='chain' else PAIR_SENSOR
+        rows=[x for x in r if x['sensor']==sensor and x['protocol']=='B']
+        assert len(rows)==len({x['method'] for x in rows})
+        expected=SCENE_INDEX[str(seed)]['class_name'] if stage=='chain' else reg
+        assert all((x['stage'],x['seed'],x['regime'])==(stage,seed,expected) for x in rows)
+        return {x['method']:x for x in rows}
+    pairs=[]
     for seed in SPLITS['held']:
         v=get('held',seed,'V')['full']
         b=get('held',seed,'B')['full']
+        assert b['frame0_sha256']==v['frame0_sha256']
         if (v['success'] and not v['clears'] and b['success'] and b['clears']==1
             and b['first_closed'] and b['clear_reasons']==['closure'] and b['contacts']==[True]):
-            assert b['frame0_sha256']==v['frame0_sha256']
-            break
-    else:raise AssertionError('no matching pair')
+            pairs.append((v,b))
+    assert pairs,'no matching pair'
+    v,b=pairs[0]
     chosen={'V':v,'B-1':b}
     checked=[]
+    complete=[]
     for seed in SPLITS['chain']:
         group=get('chain',seed,'suite')
         x,y=group['full'],group['no_dag']
+        if seed==FAILURE_SEED:
+            assert not x['success'] and x['status']=='aborted'
+            failure=x
         checked.append(dict(seed=seed,full=x['status'],no_dag=y['status'],clears=x['clears'],
-                            contacts=x['contacts'],verified=x['second_steps']))
+                            contacts=x['contacts'],verified=x['second_steps'],reasons=x['clear_reasons']))
         if (x['success'] and x['clears']==2 and x['contacts']==[True,True] and
             x['second_steps']==1 and x['clear_reasons']==['closure','verified_dependency']):
-            if seed==2600000:chosen['B-2-first']=x
-            if not y['success']:
-                chosen['B-2']=x
-                break
-    assert 'B-2' in chosen
-    if chosen['B-2']==chosen.get('B-2-first'):del chosen['B-2-first']
-    return chosen,checked
+            complete.append((x,y))
+    assert len(checked)==60 and len(SPLITS['held'])==100 and complete
+    chosen['B-2'],control=complete[0]
+    assert not control['success']  # Check the contrast after selection.
+    chosen['B-2-failure']=failure
+    policy=dict(
+        order='Ascending seed within each fixed split. Full, protocol B. Illustrations selected after evaluation.',
+        pair_rule='First matched 5x5 pair with identical frontal input, V retrieved without clearing and B retrieved after one closure-triggered contact.',
+        pair_sensor=PAIR_SENSOR,pair_checked=len(SPLITS['held']),pair_same_frontal=True,
+        pair_eligible_seeds=[v['seed'] for v,b in pairs],pair_lowest_seed=chosen['V']['seed'],
+        chain_rule='First nominal retrieval with exactly two clears, both in contact, closure then one verified dependency. The no-DAG outcome is reported separately.',
+        chain_checked=checked,chain_eligible_seeds=[x['seed'] for x,y in complete],
+        chain_lowest_seed=chosen['B-2']['seed'],chain_control_status=control['status'],
+        failure_rule='Retain the original first chain seed as a counterexample regardless of later successes.',
+        failure_seed=failure['seed'])
+    return chosen,policy
 
 def export(replay):
-    chosen,checked=selection()
+    chosen,policy=selection()
     traces={}
     for name,r in chosen.items():
         stage,seed,reg=r['stage'],r['seed'],r['regime']
@@ -162,36 +219,34 @@ def export(replay):
     preferred=traces['V']['steps'][-1]['action']['corridor']
     assert GRASPS[preferred][0]!=0
     for k,tr in traces.items():
-        annotate(tr,preferred if k=='B-1' else None)
+        annotate(tr,preferred if k=='B-1' else None,chosen[k])
         assert tr['recorded_online_sha256']==chosen[k]['online_sha256']
     for k,tr in traces.items():
         pushes=[e for e in tr['steps'] if 'push' in e]
         if k=='B-1':
             example=pushes[0]['illustrative_blocked_sweep']
             assert example['approach_collision'] and example['corridor']==preferred
-        if k.startswith('B-2'):
+        if k=='B-2':
             assert [e['push']['selected'] for e in pushes]==['clutter_1','clutter_0']
             assert pushes[1]['reason']=='verified_dependency'
-    return dict(schema='PERC_DIR-online-v1',config=asdict(SimConfig()),thresholds=TH,p0=m.GRID[0].p0,
+    return dict(schema='CORAL2-online-v2',config=asdict(SimConfig()),thresholds=TH,p0=m.GRID[0].p0,
         alpha_cert=.05,controller_sha256=sha((OUT/'meas_perception.py').read_bytes()),
         shelf=dict(low_m=LOW,high_m=HIGH,inner_size_m=HIGH-LOW,thickness_m=WALL_THICKNESS,wall_aabbs_m=WALLS),
         conventions=dict(units='m, s; body yaw radians; tool yaw and slope degrees',
             axes='x into bay, y lateral, z up; positions in world frame',
             camera='axial depth [48][64], 0 = missing (restore +inf float32), pixel centers +0.5; horizontal FOV degrees',
             masks='0 miss, 1 wall, 2 clutter, 3 target; raw includes depth dropout; corrupted is sensor output; filtered is clean_surfaces',
-            frames='Steps hold pre-action observations. A null frame means no new image; last_view is the most recent index (1-based). Initial frontal image costs zero seconds.',
+            frames='Pre-action observations. Null means no new image. frame.view and last_view count observations from 1. camera.view and camera_ids index the 13 poses from 0. The initial frontal image costs zero seconds.',
             clearing='command_m is the observed point; pin face and solver microsteps are replay annotations verified against the recorded end state; B-2 O1=clutter_1, O2=clutter_0.',
             sweep='Open level tool translates start to capture, closes, lifts and withdraws clamped. Blocked sweeps illustrate rejected alternatives, never executed commands.',
             grasps='[yaw_deg,pitch_deg,contact_z_m,jaw_m], zero-based corridor IDs'),
-        grasps=GRASPS,selection=dict(pair_lowest_seed=chosen['V']['seed'],pair_same_frontal=True,
-             chain_checked=checked,lowest_verified_no_dag_failure=chosen['B-2']['seed']),
+        grasps=GRASPS,cameras=[camera_record(i) for i in range(SimConfig().max_views)],selection=policy,
         trajectories=traces)
 
 if __name__=='__main__':
     mode=sys.argv[1]
     assert mode in ('record','replay1','replay2')
     data=export(mode!='record')
-    path=OUT/'m1_exact_trajectories.json'
-    if mode=='record':save(path,data)
-    else:assert pack(data)==path.read_bytes()
-    print(mode,sha(pack(data)),data['selection'],flush=True)
+    if mode=='record':save(TRACE,data)
+    else:assert pack(data)==TRACE.read_bytes()
+    print(mode,sha(pack(data)),{k:v['seed'] for k,v in data['trajectories'].items()},flush=True)

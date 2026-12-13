@@ -1,11 +1,22 @@
 """Check synchronized deliverable semantics independently of the table generator."""
 from pathlib import Path
+import argparse
+from dataclasses import asdict
 import json
 import hashlib
 import math
 import numpy as np
 import meas_perception as m
 from coral.config import SimConfig
+from coral.raycast_sensor import camera
+from design import SPLITS, cells, pack
+
+if not __debug__:
+    raise RuntimeError('Run without -O to enforce the experiment checks')
+
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--workers',type=int,required=True,help='Expected episode generation worker count')
+args=parser.parse_args()
 
 root=Path(__file__).resolve().parent
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -18,14 +29,22 @@ def finite(x):
         for v in x:finite(v)
     elif isinstance(x,float):assert math.isfinite(x)
 def equal(a,b):assert math.isclose(a,b,rel_tol=2e-13,abs_tol=2e-13),(a,b)
-x=load('meas_m1_metrology_perc.json')
-t=load('m1_exact_trajectories.json')
+x=load('single_bay_metrology.json')
+t=load('exact_trajectories.json')
 finite(x)
 finite(t)
-md=(root/'meas_m1_metrology_perc_summary.md').read_text()
-assert 'NaN' not in md and 'Infinity' not in md
 meta=x['metadata']
-assert meta['bootstrap_replicates']==20000 and meta['workers']==42
+assert meta['bootstrap_replicates']==20000 and meta['bootstrap_seed']==97041
+assert meta['workers']==args.workers and 1<=args.workers<=44
+assert meta['splits']==SPLITS
+assert meta['protocol_matrix']==json.loads(pack({k:cells(k) for k in SPLITS}))
+assert meta['threads']=={k:'1' for k in ('OMP_NUM_THREADS','MKL_NUM_THREADS','OPENBLAS_NUM_THREADS')}
+for folder,key,n in [('rows','episode',840),('probes','metrology',420),('online','online',260)]:
+    hashes={p.name:digest(p) for p in (root/folder).glob('*.json')}
+    assert len(hashes)==n and hashlib.sha256(pack(hashes)).hexdigest()==meta[f'raw_{key}_shards_sha256']
+for name,h in meta['verified_upstream_sha256'].items():
+    assert digest(root.parents[1]/name)==h,name
+assert set(meta['code_sha256'])=={p.name for p in root.glob('*.py')}
 for name,h in meta['code_sha256'].items():assert digest(root/name)==h,name
 assert meta['code_sha256']['meas_perception.py']==t['controller_sha256']
 assert meta['p0']==m.GRID[0].p0 and m.build_belief(SimConfig()).alpha_cert==.05
@@ -35,6 +54,7 @@ assert active.alpha_cert==.2 and m.build_belief(SimConfig()).alpha_cert==.05
 assert all(callable(getattr(active,k)) for k in ('update','evaluation','blocker_attribution','plan','invalidate_push'))
 raw=x['episode_index']['rows_by_stage_sensor_method_protocol']
 assert len(raw)==151 and sum(map(len,raw.values()))==37320
+assert set(raw)=={'/'.join((stage,*cell)) for stage in SPLITS for cell in cells(stage)}
 assert len(x['protocol_A']['arms'])==3 and len(x['protocol_B'])==14
 assert len(x['blind'])==6 and all(len(a['arms'])==4 for a in x['blind'].values())
 assert len(x['risk_decomposition'])==7 and len(x['uncertainty'])==7
@@ -115,17 +135,86 @@ for group in ['unfiltered','chained']:
         prob=math.fsum(math.comb(d,j)*.5**d for j in range(min(z['wins'],z['losses'])+1))
         equal(z['exact_mcnemar_p'],min(1.,2*prob))
 tr=x['trajectories']
-assert tr['sha256']==digest(root/tr['file']) and tr['sha256'] in md
+assert tr['file']=='exact_trajectories.json' and tr['sha256']==digest(root/tr['file'])
+assert tr['verification']==load('logs/trace_validation.json')
 assert set(tr['verification'])=={'record','replay1','replay2'} and set(tr['verification'].values())=={tr['sha256']}
+assert len(t['cameras'])==SimConfig().max_views==13
+for i,pose in enumerate(t['cameras']):
+    cam=camera(i)
+    assert pose==json.loads(pack(dict(**asdict(cam),pos=cam.origin,lookat=cam.look_at,fov=cam.hfov,
+                                      focal_px=cam.focal,right_up_forward=cam.basis)))
+
+# Recompute both first-eligible examples independently from the evaluated rows.
+sel=t['selection']
+assert sel==tr['selection'] and sel['pair_sensor']=='structured_patch_5x5'
+def full_row(stage,seed,reg,sensor):
+    rows=load(f'rows/{stage}_{seed}_{reg}.json')
+    row,=[r for r in rows if (r['sensor'],r['method'],r['protocol'])==(sensor,'full','B')]
+    return row
+
+pairs=[]
+for seed in SPLITS['held']:
+    v,b=[full_row('held',seed,g,sel['pair_sensor']) for g in 'VB']
+    assert v['frame0_sha256']==b['frame0_sha256']
+    if (v['status']==b['status']=='retrieved' and v['clears']==0 and b['clears']==1
+            and b['first_closed'] and b['clear_reasons']==['closure'] and b['contacts']==[True]):
+        pairs.append(seed)
+assert sel['pair_checked']==100 and sel['pair_eligible_seeds']==pairs and sel['pair_lowest_seed']==min(pairs)
+chain=sel['chain_checked']
+assert [r['seed'] for r in chain]==SPLITS['chain'] and len(chain)==60
+complete=[]
+for r in chain:
+    row=full_row('chain',r['seed'],'suite','nominal')
+    assert (row['status'],row['contacts'],row['clear_reasons'])==(r['full'],r['contacts'],r['reasons'])
+    assert (row['clears'],row['second_steps'])==(r['clears'],r['verified'])
+    control,=[a for a in raw['chain/nominal/no_dag/B'] if a[0]==r['seed']]
+    assert r['no_dag']==control[3]
+    if (r['full']=='retrieved' and r['clears']==2 and r['contacts']==[True,True]
+            and r['verified']==1 and r['reasons']==['closure','verified_dependency']):
+        complete.append(r['seed'])
+assert sel['chain_eligible_seeds']==complete and sel['chain_lowest_seed']==min(complete)
+assert sel['chain_control_status']==next(r['no_dag'] for r in chain if r['seed']==min(complete))!='retrieved'
+assert sel['failure_seed']==2600000
+expected={'V':min(pairs),'B-1':min(pairs),'B-2':min(complete),'B-2-failure':2600000}
+assert set(t['trajectories'])==set(tr['recorded_sha256'])==set(expected)
 for name,record in t['trajectories'].items():
-    assert record['final_status']=='retrieved'
+    assert record['seed']==expected[name]
+    failed=name=='B-2-failure'
+    assert record['final_status']==record['steps'][-1]['status']==('aborted' if failed else 'retrieved')
+    stage='held' if name in ('V','B-1') else 'chain'
+    reg=('V' if name=='V' else 'B') if stage=='held' else 'suite'
+    row=full_row(stage,record['seed'],reg,sel['pair_sensor'] if stage=='held' else 'nominal')
+    key='/'.join((stage,row['sensor'],'full','B'))
+    assert [row[c] for c in x['episode_index']['columns']] in raw[key]
+    path=root/'online'/f"{record['seed']}_{record['regime']}.json"
+    assert digest(path)==row['online_sha256']==tr['recorded_sha256'][name]==record['recorded_online_sha256']
+    original=load(path)
+    assert all(record[k]==v for k,v in original.items() if k!='steps')
+    assert len(record['steps'])==len(original['steps'])
+    for j,(step,src) in enumerate(zip(record['steps'],original['steps'])):
+        assert step['step']==j and all(step[k]==v for k,v in src.items() if k!='frame')
+        if src['frame'] is None:assert step['frame'] is None
+        else:
+            assert all(step['frame'][k]==v for k,v in src['frame'].items() if k!='camera')
+            assert all(step['frame']['camera'][k]==v for k,v in src['frame']['camera'].items())
     frames=[e['frame'] for e in record['steps'] if e['frame']]
     assert len(frames)==record['views']
+    assert record['camera_ids']==[f['camera']['view'] for f in frames]
+    assert [f['view'] for f in frames]==list(range(1,len(frames)+1))
     for v in frames:
         for key in ('raw','corrupted','filtered','depth_m'):
             assert np.asarray(v[key]).shape==(48,64)
         assert all(v['camera'][f] is not None for f in ('pos','lookat','fov'))
-    assert tr['recorded_sha256'][name]==digest(root/'online'/f"{record['seed']}_{record['regime']}.json")
-    assert record['steps'][-1]['commanded_grasp_sweep']['feasible']
-    assert sum(e['info'].get('contact',False) for e in record['steps'])==record['clears']
-print('PASS: 151 complete cells, 37,320 episodes, 21 budgets, 49 risk partitions, 24 operating points, 24 blind cells, 3 matched trace SHA-256 values, 0 nonfinite numbers.')
+        assert v['camera']==t['cameras'][v['camera']['view']]
+    pushes=[e for e in record['steps'] if e['action']['action']=='clear']
+    assert len(pushes)==row['clears']==record['clears']
+    assert [e['info']['contact'] for e in pushes]==row['contacts']
+    assert all(bool(e['push']['displaced_bodies'])==e['info']['contact'] for e in pushes)
+    end=record['steps'][-1]
+    if failed:
+        assert end['action']['action']=='abort' and not end['scene_after']['retrieved']
+        assert sum(row['contacts'])<row['clears']
+    else:
+        assert end['commanded_grasp_sweep']['feasible'] and end['info']['success']
+        assert sum(e['info'].get('contact',False) for e in record['steps'])==record['clears']
+print('PASS: 151 complete cells, 37,320 episodes, 21 budgets, 49 risk partitions, 24 operating points, 24 blind cells, 13 camera poses, 4 traces with 3 matching file digests, 0 nonfinite numbers.')

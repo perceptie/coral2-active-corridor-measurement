@@ -1,4 +1,6 @@
 cff-version: 1.2.0
+version: "3.0.0"
+date-released: 2026-12-13
 title: "When is a grasp corridor blocked? Active measurement and revalidation for multi-robot shelf retrieval"
 message: "If you use this code, trained checkpoints, benchmark datasets, or verification suite, please cite the accompanying manuscript."
 type: software

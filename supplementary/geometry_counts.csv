@@ -1,0 +1,16 @@
+sensor,under6,lost_under6,no_capture,all_captures_collide,retained,all_48_capture,lost_despite_48,beyond_outer
+0.5x_depth,76,10,0,32,68,76,10,0
+nominal,82,20,1,34,65,86,22,0
+1.5x_depth,66,18,10,37,53,70,20,0
+2x_depth,53,16,19,40,41,55,18,1
+3x_depth,19,9,36,47,17,20,9,4
+pixel_flip_2pct,98,14,1,15,84,98,14,0
+pixel_flip_5pct,98,14,1,15,84,98,14,0
+pixel_flip_10pct,98,14,1,15,84,98,14,0
+pixel_flip_15pct,98,14,1,15,84,98,14,0
+structured_patch_3x3,99,15,1,15,84,99,15,0
+structured_patch_e3,95,9,5,9,86,95,9,5
+structured_patch_5x5,84,4,16,4,80,84,4,16
+structured_patch_7x7,32,0,68,0,32,32,0,68
+view_persistent_3d_mislab,0,0,100,0,0,0,0,100
+All,998,157,260,278,862,1009,163,194

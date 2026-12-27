@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+version: "paper-20261227"
+date-released: "2026-12-27"
+title: "Evaluating target localisation by grasp-corridor feasibility in occluded shelf retrieval"
+message: "If you use this code, trained checkpoints, benchmark datasets, or verification suite, please cite this software release and the accompanying manuscript."
+type: software
+authors:
+  - family-names: Wang
+    given-names: Zixi
+    orcid: "https://orcid.org/0009-0005-0050-1598"
+    affiliation: "State Key Laboratory of Industrial Control Technology, Institute of Cyber-Systems and Control, College of Control Science and Engineering, Zhejiang University"
+  - family-names: Wu
+    given-names: Weimin
+    orcid: "https://orcid.org/0000-0002-1958-1920"
+    affiliation: "State Key Laboratory of Industrial Control Technology, Institute of Cyber-Systems and Control, College of Control Science and Engineering, Zhejiang University"
+repository-code: "https://github.com/perceptie/coral2-active-corridor-measurement"
+license: MIT
+keywords:
+  - active visual metrology
+  - measurement uncertainty
+  - sequential hypothesis testing
+  - occluded robotic manipulation
+  - multi-robot task coordination
+  - measurement freshness

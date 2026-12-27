@@ -1,0 +1,21 @@
+{
+  "controller_params": {
+    "aff": {
+      "quality": 0.5,
+      "threshold": 0.3
+    },
+    "collision": {
+      "quality": 0.75,
+      "threshold": 48
+    },
+    "vol": {
+      "quality": 0.75,
+      "threshold": 0.075
+    }
+  },
+  "thresholds": {
+    "jump_m": 0.025,
+    "speckle": 0.003,
+    "xview": 0.025
+  }
+}

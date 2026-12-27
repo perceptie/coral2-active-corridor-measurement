@@ -1,0 +1,79 @@
+{
+  "all": {
+    "common_errors": 169,
+    "cross_pairs": 3348,
+    "equal_pairs": 0,
+    "inversions": 10,
+    "local_errors": 11,
+    "lost": 538,
+    "mixed": 96,
+    "reversed_pairs": 30,
+    "rows": 1400
+  },
+  "depth": {
+    "common_errors": 87,
+    "cross_pairs": 278,
+    "equal_pairs": 0,
+    "inversions": 7,
+    "local_errors": 7,
+    "lost": 256,
+    "mixed": 60,
+    "reversed_pairs": 11,
+    "rows": 500
+  },
+  "distinct_vectors": {
+    "common_errors": 97,
+    "cross_pairs": 1054,
+    "equal_pairs": 0,
+    "inversions": 10,
+    "local_errors": 11,
+    "lost": 442,
+    "mixed": 96,
+    "reversed_pairs": 15,
+    "rows": 749
+  },
+  "excluding_persistent": {
+    "common_errors": 169,
+    "cross_pairs": 2486,
+    "equal_pairs": 0,
+    "inversions": 10,
+    "local_errors": 11,
+    "lost": 438,
+    "mixed": 90,
+    "reversed_pairs": 30,
+    "rows": 1300
+  },
+  "transient": {
+    "common_errors": 62,
+    "cross_pairs": 634,
+    "equal_pairs": 0,
+    "inversions": 0,
+    "local_errors": 0,
+    "lost": 182,
+    "mixed": 75,
+    "reversed_pairs": 0,
+    "rows": 800
+  },
+  "under_6": {
+    "common_errors": 148,
+    "cross_pairs": 549,
+    "equal_pairs": 0,
+    "inversions": 7,
+    "local_errors": 8,
+    "lost": 157,
+    "mixed": 38,
+    "reversed_pairs": 25,
+    "rows": 998
+  },
+  "under_6_distinct": {
+    "common_errors": 76,
+    "cross_pairs": 155,
+    "equal_pairs": 0,
+    "inversions": 7,
+    "local_errors": 8,
+    "lost": 83,
+    "mixed": 38,
+    "reversed_pairs": 10,
+    "rows": 369
+  }
+}
